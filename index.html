@@ -36,7 +36,7 @@
   <!-- TOPBAR -->
   <header class="topbar">
     <div class="topbar-brand">
-      <span>🧾 POS THE BÁO TOOL</span>
+      <span>🧾 POS THE BÁO</span>
       <span id="cloudStatusBadge" class="cloud-badge offline">Đang khởi tạo...</span>
     </div>
     <div class="topbar-actions">
@@ -610,6 +610,20 @@
             </div>
             <button class="btn btn-sm btn-dark" onclick="saveFirebaseConfigUI()">💾 Lưu cấu hình Firebase</button>
           </div>
+
+          <div class="data-section-card">
+            <h4>🛡️ Bảo mật Tài khoản Cloud — Đổi mật khẩu Firebase</h4>
+            <div class="form-grid-3" style="margin-bottom:8px;">
+              <div class="field"><label>Mật khẩu hiện tại</label><input type="password" id="cpCurrentPass" placeholder="••••••••"></div>
+              <div class="field"><label>Mật khẩu mới (≥ 6 ký tự)</label><input type="password" id="cpNewPass" placeholder="••••••••"></div>
+              <div class="field"><label>Nhập lại mật khẩu mới</label><input type="password" id="cpConfirmPass" placeholder="••••••••"></div>
+            </div>
+            <div id="cpStatusMsg" style="font-size:12.5px;margin-bottom:8px;font-weight:600;"></div>
+            <div class="btn-row">
+              <button class="btn btn-sm btn-primary" onclick="handleChangePassword()">🔐 Cập nhật mật khẩu</button>
+              <button class="btn btn-sm btn-outline" onclick="handleSendResetForCurrentUser()">📧 Gửi link đặt lại qua Gmail</button>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -712,10 +726,12 @@
       <div class="modal-body">
         <div class="field" style="margin-bottom:10px;"><label>Email</label><input type="email" id="authEmail" placeholder="email@domain.com"></div>
         <div class="field" style="margin-bottom:10px;"><label>Mật khẩu</label><input type="password" id="authPassword" placeholder="••••••••"></div>
-        <div id="authErrorMsg" class="text-red" style="font-size:12.5px;margin-bottom:10px;"></div>
+        <div id="authErrorMsg" class="text-red" style="font-size:12.5px;margin-bottom:6px;"></div>
+        <div id="authStatusMsg" class="text-green" style="font-size:12.5px;margin-bottom:10px;"></div>
         <div class="btn-row" style="flex-direction:column;align-items:stretch;">
           <button class="btn btn-primary" onclick="handleLogin()">ĐĂNG NHẬP</button>
           <button class="btn btn-outline" onclick="handleSignUp()">Đăng ký mới</button>
+          <button class="btn btn-sm btn-warn" onclick="handleForgotPassword()">🔑 Quên mật khẩu? Gửi link khôi phục qua Gmail</button>
           <button class="btn btn-sm btn-dark" onclick="enterOfflineMode()">Dùng ngay chế độ Offline (Không cần đăng nhập)</button>
         </div>
       </div>
@@ -725,7 +741,7 @@
   <!-- INPUT ẨN CHO RESTORE JSONL -->
   <input type="file" id="fileRestoreJSONL" accept=".jsonl,.txt" style="display:none;">
 
- <!-- ==================== CHATBOT "BÁO MINI" ==================== -->
+  <!-- ==================== CHATBOT "BÁO MINI" ==================== -->
   <button id="chatbot-btn" class="chatbot-fab" onclick="toggleChatWindow()" title="Trợ lý BÁO MINI">😐</button>
   <div id="chatbotWindow" class="chatbot-window">
     <div class="chat-head">
