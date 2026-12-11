@@ -23,6 +23,11 @@
     return n.toLocaleString('vi-VN');
   }
 
+  function formatReadableCode(code) {
+    const cleaned = String(code || '').replace(/\s+/g, '');
+    return cleaned ? cleaned.replace(/(.{4})/g, '$1 ').trim() : '';
+  }
+
   function formatMoneyVND(val) {
     return formatMoney(val) + 'đ';
   }
@@ -406,6 +411,7 @@
   const AppCalc = {
     toNonNegativeNumber,
     formatMoney,
+    formatReadableCode,
     formatMoneyVND,
     sanitizePhone,
     isValidTenDigitPhone,
