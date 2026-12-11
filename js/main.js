@@ -136,6 +136,7 @@
 
       // Chatbot BÁO MINI
       toggleChatWindow: Bot.toggleChatWindow,
+      showMainMenu: Bot.showMainMenu,
       sendUserMessage: Bot.sendUserMessage,
       askOrder: Bot.askOrder,
       askCustomer: Bot.askCustomer,
