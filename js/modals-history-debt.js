@@ -425,18 +425,27 @@
     if (!area) return;
 
     const itemsHtml = (o.items || []).map(it => {
+      const faceLabel = C.toNonNegativeNumber(it.face) > 0 ? ` x${C.formatMoney(it.face)}` : '';
       const cardLines = (it.cards || [])
         .filter(c => c.code || c.seri)
-        .map((c, idx) => `<div class="inv-card-line">• #${idx + 1}: <b>${esc(c.code)}</b>${c.seri ? ` (Seri: ${esc(c.seri)})` : ''}</div>`)
+        .map(c => {
+          const codeHtml = c.code
+            ? `<div class="inv-card-row"><span class="inv-card-lbl">MÃ:</span><span class="inv-card-val">${esc(C.formatReadableCode(c.code))}</span></div>`
+            : '';
+          const seriHtml = c.seri
+            ? `<div class="inv-card-row${c.code ? ' has-divider' : ''}"><span class="inv-card-lbl seri">SERI:</span><span class="inv-card-seri">${esc(c.seri)}</span></div>`
+            : '';
+          return `<div class="inv-card-box card-secret-line">${codeHtml}${seriHtml}</div>`;
+        })
         .join('');
       return `
         <tr>
-          <td>
-            <div class="inv-prod-name">${esc(it.productName)} (${C.formatMoney(it.face)})</div>
+          <td class="col-prod">
+            <div class="inv-prod-name">${esc(it.productName)}${faceLabel}</div>
             ${cardLines}
           </td>
-          <td class="num">${it.qty}</td>
-          <td class="num">${C.formatMoney(it.total)}</td>
+          <td class="col-qty">${it.qty}</td>
+          <td class="col-amt">${C.formatMoney(it.total)}</td>
         </tr>`;
     }).join('');
 
@@ -461,7 +470,7 @@
         ${o.note ? `<div class="inv-note-box">Ghi chú nội bộ: ${esc(o.note)}</div>` : ''}
       </div>
       <table class="inv-table">
-        <thead><tr><th>Sản phẩm / Mã thẻ</th><th class="num">SL</th><th class="num">T.Tiền</th></tr></thead>
+        <thead><tr><th class="col-prod">SẢN PHẨM</th><th class="col-qty">SL</th><th class="col-amt">THÀNH TIỀN</th></tr></thead>
         <tbody>${itemsHtml}</tbody>
       </table>
       <div class="inv-totals">
