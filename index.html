@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Tool Bán Hàng Nội Bộ — POS & Kho Thẻ</title>
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/print.css">
+
+  <!-- CDN Thư viện theo đúng yêu cầu -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js" defer></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/localforage/1.10.0/localforage.min.js" defer></script>
+
+  <!-- Firebase SDK v9.6.1 (compat) -->
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-auth-compat.js" defer></script>
+  <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-firestore-compat.js" defer></script>
+
+  <!-- Các module ứng dụng (thứ tự nạp rõ ràng, không override hàm) -->
+  <script src="js/config.js" defer></script>
+  <script src="js/calc.js" defer></script>
+  <script src="js/schema-adapter.js" defer></script>
+  <script src="js/store.js" defer></script>
+  <script src="js/qr-media.js" defer></script>
+  <script src="js/firebase-sync.js" defer></script>
+  <script src="js/pos.js" defer></script>
+  <script src="js/modals-history-debt.js" defer></script>
+  <script src="js/modals-crm-settings.js" defer></script>
+  <script src="js/chatbot.js" defer></script>
+  <script src="js/main.js" defer></script>
+</head>
+<body>
+  <!-- TOPBAR -->
+  <header class="topbar">
+    <div class="topbar-brand">
+      <span>🧾 POS BÁN HÀNG NỘI BỘ</span>
+      <span id="cloudStatusBadge" class="cloud-badge offline">Đang khởi tạo...</span>
+    </div>
+    <div class="topbar-actions">
+      <button class="btn btn-sm btn-outline" onclick="openHistoryModal()">🕒 Lịch sử</button>
+      <button class="btn btn-sm btn-outline" onclick="openDebtModal()">📖 Sổ nợ</button>
+      <button class="btn btn-sm btn-outline" onclick="openSettings()">⚙️ Cài đặt</button>
+      <button id="btnOpenLogin" class="btn btn-sm btn-primary" onclick="showAuthModal()" style="display:none;">🔐 Đăng nhập Cloud</button>
+      <button id="btnLogout" class="btn btn-sm btn-danger" onclick="handleLogout()" style="display:none;">🚪 Đăng xuất</button>
+    </div>
+  </header>
+
+  <!-- THANH DOANH THU & DÒNG TIỀN TRONG NGÀY -->
+  <section class="stats-bar">
+    <div class="stat-pill">📊 Doanh thu: <b id="statRevenue">0đ</b></div>
+    <div class="stat-pill">💵 TM: <b id="statCash">0đ</b></div>
+    <div class="stat-pill">🏦 CK: <b id="statTransfer">0đ</b></div>
+    <div class="stat-pill">👛 Ví dùng: <b id="statWallet">0đ</b></div>
+    <div class="stat-pill">📒 Nợ mới: <b id="statDebt" class="text-red">0đ</b></div>
+    <div class="stat-pill">💰 Thu nợ cũ hôm nay: <b id="statDebtCollected" class="text-green">0đ</b></div>
+    <div class="stat-pill">📈 Lãi ròng: <b id="statProfit" class="text-green">0đ</b></div>
+  </section>
+
+  <!-- NỘI DUNG CHÍNH 2 CỘT -->
+  <main class="main-grid">
+    <!-- CỘT TRÁI: NHẬP ĐƠN & THANH TOÁN -->
+    <div class="pos-left-col">
+      <!-- Banner chế độ Sửa đơn / Xem nợ -->
+      <div id="editModeBanner" class="edit-banner">
+        <span id="editBannerText">✏️ Đang sửa đơn hàng</span>
+        <button class="btn btn-sm btn-danger" onclick="cancelEditMode()">Hủy</button>
+      </div>
+
+      <!-- 1. THÔNG TIN ĐƠN HÀNG -->
+      <section class="panel">
+        <h3 class="panel-title">1. Thông tin Đơn hàng</h3>
+        <div class="form-grid">
+          <div class="field">
+            <label for="inpOrderId">Mã Hóa Đơn</label>
+            <input type="text" id="inpOrderId" oninput="AppPOS.posState.orderId=this.value;renderAll()">
+          </div>
+          <div class="field">
+            <label for="inpDate">Ngày bán</label>
+            <input type="date" id="inpDate" onchange="renderAll()">
+          </div>
+          <div class="field">
+            <label for="inpPhone">SĐT Khách hàng (trống = tự sinh KH_XXXXXX)</label>
+            <input type="text" id="inpPhone" placeholder="VD: 0901234567" oninput="onCustomerPhoneInput()">
+          </div>
+          <div class="field">
+            <label for="inpCustomerName">Tên Khách hàng</label>
+            <input type="text" id="inpCustomerName" placeholder="Khách lẻ" oninput="renderAll()">
+          </div>
+        </div>
+        <div class="field" style="margin-top:8px;">
+          <label for="inpNote">Ghi chú nội bộ (không in ra bill chính)</label>
+          <input type="text" id="inpNote" placeholder="Ghi chú đơn hàng...">
+        </div>
+
+        <!-- Hộp thông báo Tiền thừa (Ví khách) -->
+        <div id="creditAlertBox" class="alert-box alert-credit">
+          <span>💰 Khách đang có tiền thừa trong ví: <b id="lblCustomerCredit">0đ</b></span>
+          <div class="btn-row">
+            <button class="btn btn-sm btn-success" onclick="applyCreditToOrder()">Dùng</button>
+            <button class="btn btn-sm btn-danger" onclick="clearCreditManual()">Xóa</button>
+          </div>
+        </div>
+
+        <!-- Hộp thông báo Nợ cũ + Công tắc gạt Gộp vào đơn -->
+        <div id="oldDebtAlertBox" class="alert-box alert-debt">
+          <span>⚠️ Khách đang có nợ cũ: <b id="lblCustomerOldDebt">0đ</b></span>
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-weight:700;">
+            <input type="checkbox" id="toggleOldDebt" onchange="renderAll()">
+            Gộp vào đơn (Chỉ hiển thị)
+          </label>
+        </div>
+      </section>
+
+      <!-- 2. CHỌN SẢN PHẨM -->
+      <section class="panel" id="productEntrySection">
+        <div class="panel-title">
+          <span>2. Chọn Sản Phẩm & Mã Thẻ</span>
+          <span id="stockHintBadge" class="stock-hint empty-stock">Tồn kho: 0</span>
+        </div>
+
+        <div class="form-grid-3">
+          <div class="field">
+            <label for="selCategory">Danh mục</label>
+            <select id="selCategory" onchange="onCategoryChange()"></select>
+          </div>
+          <div class="field">
+            <label for="selProduct">Sản phẩm</label>
+            <select id="selProduct" onchange="onProductChange()"></select>
+          </div>
+          <div class="field">
+            <label for="selPrice">Mệnh giá / Bảng giá</label>
+            <select id="selPrice" onchange="onPriceChange()"></select>
+          </div>
+        </div>
+
+        <div class="form-grid-4" style="margin-top:8px;">
+          <div class="field">
+            <label for="inpManualName">Tên SP</label>
+            <input type="text" id="inpManualName" oninput="updateStockHint()">
+          </div>
+          <div class="field">
+            <label for="inpManualFace">Mệnh giá</label>
+            <input type="number" id="inpManualFace" min="0" value="0" oninput="updateStockHint()">
+          </div>
+          <div class="field">
+            <label for="inpManualSell">Giá bán</label>
+            <input type="number" id="inpManualSell" min="0" value="0">
+          </div>
+          <div class="field">
+            <label for="inpManualCost">Giá vốn</label>
+            <input type="number" id="inpManualCost" min="0" value="0">
+          </div>
+        </div>
+
+        <div class="btn-row" style="margin-top:10px;justify-content:space-between;">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <label for="inpQty" style="font-weight:600;font-size:13px;">Số lượng:</label>
+            <input type="number" id="inpQty" min="1" value="1" style="width:76px;" oninput="renderCardInputs()">
+          </div>
+          <button type="button" class="btn btn-sm btn-outline" onclick="toggleBulk()">📋 Dán nhiều mã (Excel/Text)</button>
+        </div>
+
+        <!-- Khung dán nhiều mã -->
+        <div id="bulkBox" class="bulk-box">
+          <textarea id="txtBulkInput" rows="4" placeholder="Dán danh sách mã thẻ (mỗi dòng 1 thẻ). Tách Mã & Seri bằng Tab, dấu | hoặc khoảng trắng..."></textarea>
+          <div class="btn-row" style="margin-top:6px;justify-content:flex-end;">
+            <button type="button" class="btn btn-sm btn-primary" onclick="processBulkData()">Điền tự động</button>
+          </div>
+        </div>
+
+        <!-- Danh sách ô nhập Mã thẻ / Seri -->
+        <div id="cardInputsList" class="card-inputs-list"></div>
+
+        <button type="button" class="btn btn-primary" style="width:100%;padding:10px;" onclick="addToCart()">⬇ THÊM VÀO ĐƠN (Enter)</button>
+      </section>
+
+      <!-- 3. DANH SÁCH CHỜ IN / GIỎ HÀNG -->
+      <section class="panel">
+        <div class="panel-title">
+          <span>3. Danh sách Chờ In / Giỏ hàng</span>
+          <div class="btn-row">
+            <button class="btn btn-sm btn-outline" onclick="copyCartCodes()">📋 Copy mã</button>
+            <button class="btn btn-sm btn-danger" onclick="resetCart()">🗑 Xóa hết</button>
+          </div>
+        </div>
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Sản phẩm</th>
+              <th class="num">SL</th>
+              <th class="num">Thành tiền</th>
+              <th class="num">Xóa</th>
+            </tr>
+          </thead>
+          <tbody id="cartTableBody"></tbody>
+        </table>
+      </section>
+
+      <!-- 4. THANH TOÁN & ĐIỀU KHIỂN -->
+      <section class="panel">
+        <h3 class="panel-title">4. Thanh toán & Hoàn tất</h3>
+
+        <div class="form-grid-3" style="margin-bottom:10px;">
+          <div class="field">
+            <label for="inpSurcharge">Phụ thu đơn</label>
+            <input type="number" id="inpSurcharge" min="0" value="0" oninput="renderAll()">
+          </div>
+          <div class="field">
+            <label for="inpDiscount">Giảm giá</label>
+            <input type="number" id="inpDiscount" min="0" value="0" oninput="renderAll()">
+          </div>
+          <div class="field">
+            <label for="inpPrepaid">Khách trả trước</label>
+            <input type="number" id="inpPrepaid" min="0" value="0" oninput="renderAll()">
+          </div>
+        </div>
+
+        <div class="seg-group">
+          <button type="button" id="btnPay_CASH" class="seg-btn active" onclick="setPayment('CASH')">💵 Tiền mặt</button>
+          <button type="button" id="btnPay_TRANSFER" class="seg-btn" onclick="setPayment('TRANSFER')">🏦 Chuyển khoản</button>
+          <button type="button" id="btnPay_DEBT" class="seg-btn" onclick="setPayment('DEBT')">📒 Ghi Nợ</button>
+        </div>
+
+        <div id="subBankOptions" class="seg-group" style="display:none;">
+          <button type="button" id="btnBank_1" class="seg-btn active" onclick="selectBank(1)">🏦 NH 1</button>
+          <button type="button" id="btnBank_2" class="seg-btn" onclick="selectBank(2)">🏦 NH 2</button>
+          <button type="button" id="btnBank_3" class="seg-btn" onclick="selectBank(3)">🏦 NH 3</button>
+        </div>
+
+        <div class="seg-group">
+          <button type="button" id="btnStatusUnpaid" class="seg-btn active" onclick="setPaymentStatus(false)">⏳ Chưa TT</button>
+          <button type="button" id="btnStatusPaid" class="seg-btn" onclick="setPaymentStatus(true)">✅ Đã TT</button>
+        </div>
+
+        <div id="allocationHint" class="alloc-hint"></div>
+
+        <!-- Cụm nút chuẩn -->
+        <div id="groupNormalBtns" class="action-grid">
+          <button class="btn btn-success span-2" style="padding:11px;font-size:14.5px;" onclick="confirmOrder()">✅ LƯU & TẠO ĐƠN</button>
+          <button class="btn btn-primary" onclick="startNewOrderClean()">➕ ĐƠN MỚI</button>
+          <button class="btn btn-dark" onclick="printOfficial()">🖨 IN HÓA ĐƠN</button>
+          <button class="btn btn-info" onclick="downloadInvoiceImage()">⬇ TẢI ẢNH</button>
+          <button class="btn btn-info" onclick="shareInvoiceImage()">📤 CHIA SẺ ĐƠN</button>
+          <button class="btn btn-outline" onclick="copyCartCodes()">📋 COPY MÃ</button>
+          <button class="btn btn-warn" onclick="printProvisional()">🖨 IN TẠM TÍNH</button>
+          <button class="btn btn-warn span-2" onclick="shareProvisionalImage()">📤 GỬI ẢNH TẠM TÍNH (ẨN MÃ)</button>
+        </div>
+
+        <!-- Cụm nút chế độ Sửa đơn -->
+        <div id="groupEditBtns" class="action-grid" style="display:none;">
+          <button class="btn btn-success span-2" style="padding:11px;" onclick="saveEditedOrder()">💾 LƯU CẬP NHẬT</button>
+          <button class="btn btn-info" onclick="downloadInvoiceImage()">⬇ Tải Ảnh</button>
+          <button class="btn btn-info" onclick="shareInvoiceImage()">📤 Chia sẻ</button>
+          <button class="btn btn-outline" onclick="copyCartCodes()">📋 Copy Mã</button>
+          <button class="btn btn-dark" onclick="printOfficial()">🖨 IN LẠI</button>
+          <button class="btn btn-danger span-2" onclick="cancelEditMode()">❌ Hủy bỏ</button>
+        </div>
+
+        <!-- Cụm nút chế độ Xem nợ -->
+        <div id="groupDebtBtns" class="action-grid" style="display:none;">
+          <button class="btn btn-danger span-2" style="padding:11px;" onclick="shareInvoiceImage()">📤 GỬI ẢNH BÁO NỢ</button>
+          <button class="btn btn-outline span-2" onclick="cancelEditMode()">❌ Thoát xem</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- CỘT PHẢI: XEM TRƯỚC HÓA ĐƠN -->
+    <div class="pos-right-col">
+      <div id="invoiceArea" class="invoice-card">
+        <div class="inv-header">
+          <div class="inv-header-left">
+            <div id="invShopName" class="inv-shop-name">THẾ BẢO CARD & POS</div>
+            <div id="invShopSlogan" class="inv-slogan">Uy tín - Nhanh chóng</div>
+            <div id="invShopHotline" class="inv-slogan"></div>
+            <div id="invTitle" class="inv-title">HÓA ĐƠN BÁN HÀNG</div>
+          </div>
+          <div id="trackingQrCode" class="tracking-qr"></div>
+        </div>
+
+        <div class="inv-meta">
+          <div>Mã HĐ: <b id="invOrderId">TB...</b></div>
+          <div>Ngày: <span id="invDate">---</span></div>
+          <div>Khách: <b id="invCustName">Khách lẻ</b> (<span id="invCustPhone">---</span>)</div>
+        </div>
+
+        <table class="inv-table">
+          <thead>
+            <tr>
+              <th>Sản phẩm / Mã thẻ</th>
+              <th class="num">SL</th>
+              <th class="num">T.Tiền</th>
+            </tr>
+          </thead>
+          <tbody id="invItemsBody"></tbody>
+        </table>
+
+        <div class="inv-totals">
+          <div class="inv-row"><span>Tạm tính:</span><span id="outSubTotal">0đ</span></div>
+          <div class="inv-row" id="rowSurcharge" style="display:none;"><span>Phụ thu:</span><span id="outSurcharge">0đ</span></div>
+          <div class="inv-row" id="rowDiscount" style="display:none;"><span>Giảm giá:</span><span id="outDiscount">0đ</span></div>
+          <div class="inv-row" id="rowCreditUsed" style="display:none;"><span>Dùng ví tiền thừa:</span><span id="outCreditUsed">0đ</span></div>
+          <div class="inv-row" id="rowOldDebt" style="display:none;"><span>Nợ cũ (Gộp xem):</span><span id="outOldDebt">0đ</span></div>
+          <div class="inv-row" id="rowPrepaid" style="display:none;"><span>Khách trả trước:</span><span id="outPrepaid">0đ</span></div>
+          <div class="inv-row inv-final">
+            <span id="lblFinalTitle">TỔNG CỘNG:</span>
+            <span id="outFinalTotal">0đ</span>
+          </div>
+        </div>
+
+        <div id="invStamp" class="inv-stamp unpaid">CHƯA THANH TOÁN</div>
+
+        <div id="invPaymentQrBox" class="inv-qr-box" style="display:none;">
+          <img id="invVietQrImg" class="vietqr-img" alt="VietQR">
+          <div id="invBankInfo" class="inv-bank-info"></div>
+        </div>
+
+        <div class="inv-barcode-wrap">
+          <svg id="trackingBarcode"></svg>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- ==================== MODAL SỔ NỢ ==================== -->
+  <div id="debtModal" class="modal-overlay">
+    <div class="modal-box">
+      <div class="modal-header">
+        <span>📖 Quản Lý Công Nợ & Ví Tiền Thừa</span>
+        <button class="modal-close" onclick="closeModal('debtModal')">✖</button>
+      </div>
+      <div class="modal-body">
+        <div class="summary-cards">
+          <div class="summary-card red" onclick="switchDebtTab('active')">
+            <div class="label">TỔNG PHẢI THU (Bấm xem)</div>
+            <div id="lblTotalReceivable" class="value text-red">0đ</div>
+          </div>
+          <div class="summary-card green" onclick="switchDebtTab('credit')">
+            <div class="label">TIỀN THỪA KHÁCH (Bấm xem)</div>
+            <div id="lblTotalCreditAll" class="value text-green">0đ</div>
+          </div>
+        </div>
+
+        <div class="tab-bar" style="justify-content:space-between;">
+          <div class="btn-row">
+            <button id="tabDebt_active" class="tab-btn active" onclick="switchDebtTab('active')">⚡ Đang nợ</button>
+            <button id="tabDebt_history" class="tab-btn" onclick="switchDebtTab('history')">🕒 Lịch sử / Đã trả</button>
+            <button id="tabDebt_credit" class="tab-btn" onclick="switchDebtTab('credit')">💰 Tiền thừa</button>
+          </div>
+          <button class="btn btn-sm btn-success" onclick="exportDebtToExcel()">⬇ Excel (.csv)</button>
+        </div>
+
+        <div style="margin-bottom:10px;">
+          <input type="text" id="debtSearchInput" placeholder="Tìm theo SĐT, tên khách hoặc mã đơn..." oninput="renderDebtModal()">
+        </div>
+
+        <table class="data-table">
+          <thead id="debtTableHead"></thead>
+          <tbody id="debtTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL LỊCH SỬ ĐƠN HÀNG ==================== -->
+  <div id="historyModal" class="modal-overlay">
+    <div class="modal-box">
+      <div class="modal-header">
+        <span>🕒 Lịch Sử Đơn Hàng</span>
+        <button class="modal-close" onclick="closeModal('historyModal')">✖</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid-4" style="margin-bottom:10px;">
+          <input type="date" id="histFilterStart">
+          <input type="date" id="histFilterEnd">
+          <input type="text" id="histSearchInput" placeholder="Mã đơn, SĐT, tên khách...">
+          <button class="btn btn-primary" onclick="loadHistory(false)">🔍 Lọc</button>
+        </div>
+
+        <div class="btn-row" style="margin-bottom:10px;justify-content:space-between;">
+          <div class="btn-row">
+            <button class="btn btn-sm btn-danger" onclick="deleteSelectedHistory()">🗑 Xóa đã chọn</button>
+            <button class="btn btn-sm btn-success" onclick="exportHistoryToExcel()">⬇ Xuất Excel</button>
+            <button class="btn btn-sm btn-info" onclick="downloadCloudHistoryJSONL()">☁️ Backup Cloud (.jsonl)</button>
+            <button class="btn btn-sm btn-outline" onclick="loadHistory(true)">⬇ Xem tất cả</button>
+          </div>
+          <span id="histCountBadge" class="sub-txt"></span>
+        </div>
+
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th><input type="checkbox" id="chkAllHist" onchange="toggleAllHist(this)"></th>
+              <th>Mã đơn / Ngày</th>
+              <th>Khách hàng</th>
+              <th class="num">Doanh thu</th>
+              <th>Trạng thái</th>
+              <th>Thao tác</th>
+            </tr>
+          </thead>
+          <tbody id="historyTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL CHI TIẾT HÓA ĐƠN LỊCH SỬ ==================== -->
+  <div id="historyDetailModal" class="modal-overlay">
+    <div class="modal-box modal-sm">
+      <div class="modal-header">
+        <span>🧾 Chi Tiết Hóa Đơn</span>
+        <button class="modal-close" onclick="closeModal('historyDetailModal')">✖</button>
+      </div>
+      <div class="modal-body">
+        <div id="historyInvoiceArea" class="invoice-card"></div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-sm btn-dark" onclick="printHistoryDetail()">🖨 In</button>
+        <button class="btn btn-sm btn-info" onclick="downloadHistoryDetail()">⬇ Tải ảnh</button>
+        <button class="btn btn-sm btn-info" onclick="shareHistoryDetail()">📤 Chia sẻ</button>
+        <button class="btn btn-sm btn-outline" onclick="copyHistoryDetailCodes()">📋 Copy mã</button>
+        <button class="btn btn-sm btn-danger" onclick="closeModal('historyDetailModal')">✖ Đóng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL CÀI ĐẶT & DỮ LIỆU (5 TAB) ==================== -->
+  <div id="settingsModal" class="modal-overlay">
+    <div class="modal-box">
+      <div class="modal-header">
+        <span>⚙️ Cấu Hình & Dữ Liệu Hệ Thống</span>
+        <button class="modal-close" onclick="closeModal('settingsModal')">✖</button>
+      </div>
+      <div class="modal-body">
+        <div class="tab-bar">
+          <button id="tabSetBtn_shop" class="tab-btn active" onclick="switchSettingTab('shop')">🏪 Cửa hàng</button>
+          <button id="tabSetBtn_product" class="tab-btn" onclick="switchSettingTab('product')">📦 Sản phẩm</button>
+          <button id="tabSetBtn_inventory" class="tab-btn" onclick="switchSettingTab('inventory')">🔑 Kho thẻ (Auto)</button>
+          <button id="tabSetBtn_customer" class="tab-btn" onclick="switchSettingTab('customer')">👥 Khách hàng</button>
+          <button id="tabSetBtn_data" class="tab-btn" onclick="switchSettingTab('data')">💾 Dữ liệu</button>
+        </div>
+
+        <!-- TAB 1: CỬA HÀNG -->
+        <div id="tabSetPane_shop">
+          <div class="form-grid">
+            <div class="field"><label>Tên cửa hàng</label><input type="text" id="cfgShopName"></div>
+            <div class="field"><label>Slogan</label><input type="text" id="cfgSlogan"></div>
+            <div class="field"><label>Hotline</label><input type="text" id="cfgHotline"></div>
+            <div class="field">
+              <label>Khổ giấy in nhiệt mặc định</label>
+              <select id="cfgPaperSize">
+                <option value="K80">Khổ K80 (80mm)</option>
+                <option value="K57">Khổ K57 (58mm)</option>
+              </select>
+            </div>
+          </div>
+          <div class="field" style="margin-top:8px;">
+            <label>Liên kết QR nhỏ góc trên phải hóa đơn</label>
+            <input type="text" id="cfgTrackingQrUrl">
+          </div>
+
+          <h4 style="margin:14px 0 8px;">Cấu hình 3 Tài khoản Ngân hàng (VietQR)</h4>
+          <div class="form-grid-3" style="margin-bottom:8px;">
+            <div class="field"><label>Ngân hàng 1 (Chính)</label><select id="cfgBank1_id"></select></div>
+            <div class="field"><label>Số tài khoản 1</label><input type="text" id="cfgBank1_num"></div>
+            <div class="field"><label>Tên chủ TK 1</label><input type="text" id="cfgBank1_name"></div>
+          </div>
+          <div class="form-grid-3" style="margin-bottom:8px;">
+            <div class="field"><label>Ngân hàng 2</label><select id="cfgBank2_id"></select></div>
+            <div class="field"><label>Số tài khoản 2</label><input type="text" id="cfgBank2_num"></div>
+            <div class="field"><label>Tên chủ TK 2</label><input type="text" id="cfgBank2_name"></div>
+          </div>
+          <div class="form-grid-3" style="margin-bottom:12px;">
+            <div class="field"><label>Ngân hàng 3</label><select id="cfgBank3_id"></select></div>
+            <div class="field"><label>Số tài khoản 3</label><input type="text" id="cfgBank3_num"></div>
+            <div class="field"><label>Tên chủ TK 3</label><input type="text" id="cfgBank3_name"></div>
+          </div>
+
+          <button class="btn btn-primary" onclick="saveGlobalSettings()">💾 LƯU CẤU HÌNH</button>
+        </div>
+
+        <!-- TAB 2: SẢN PHẨM -->
+        <div id="tabSetPane_product" style="display:none;">
+          <div class="catalog-3col">
+            <div class="cat-col">
+              <div class="cat-col-head"><span>Danh mục</span><button class="btn-xs btn-primary" onclick="addCategory()">+</button></div>
+              <div id="catListCol"></div>
+            </div>
+            <div class="cat-col">
+              <div class="cat-col-head"><span>Sản phẩm</span><button class="btn-xs btn-primary" onclick="addProduct()">+</button></div>
+              <div id="prodListCol"></div>
+            </div>
+            <div class="cat-col">
+              <div class="cat-col-head"><span>Mệnh giá & Giá bán</span><button class="btn-xs btn-primary" onclick="addPrice()">+</button></div>
+              <div class="price-edit-head"><span>Mệnh giá</span><span>Giá bán</span><span>Giá vốn</span><span>Phụ thu</span><span></span></div>
+              <div id="priceListCol"></div>
+            </div>
+          </div>
+          <div style="margin-top:12px;">
+            <button class="btn btn-success" onclick="saveCatalogSettings()">💾 LƯU DANH SÁCH</button>
+          </div>
+        </div>
+
+        <!-- TAB 3: KHO THẺ (AUTO) -->
+        <div id="tabSetPane_inventory" style="display:none;">
+          <div class="form-grid" style="margin-bottom:8px;">
+            <div class="field"><label>Chọn loại thẻ trong danh mục</label><select id="invImportSkuSelect"></select></div>
+            <div class="field"><label>Hoặc nhập khóa kho tùy chỉnh (TenSP_MenhGia)</label><input type="text" id="invCustomSkuInput" placeholder="Để trống nếu dùng dropdown"></div>
+          </div>
+          <div class="field" style="margin-bottom:8px;">
+            <label>Danh sách Mã thẻ / Seri (tự động lọc trùng bằng Set)</label>
+            <textarea id="txtInvBulk" rows="4" placeholder="Mỗi dòng 1 thẻ: MaThe [Tab hoặc | hoặc Cách] Seri"></textarea>
+          </div>
+          <button class="btn btn-primary" onclick="importToInventory()">⬇ NẠP VÀO KHO</button>
+
+          <h4 style="margin:14px 0 8px;">Bảng tồn kho hiện tại (Xuất FIFO)</h4>
+          <table class="data-table">
+            <thead><tr><th>Khóa sản phẩm (TenSP_MenhGia)</th><th class="num">Số lượng tồn</th><th class="num">Thao tác</th></tr></thead>
+            <tbody id="inventoryTableBody"></tbody>
+          </table>
+        </div>
+
+        <!-- TAB 4: KHÁCH HÀNG -->
+        <div id="tabSetPane_customer" style="display:none;">
+          <div class="form-grid-3" style="margin-bottom:10px;">
+            <input type="text" id="newCustName" placeholder="Tên khách mới">
+            <input type="text" id="newCustPhone" placeholder="SĐT (trống = tự sinh KH_...)">
+            <button class="btn btn-primary" onclick="addNewCustomer()">➕ Thêm</button>
+          </div>
+          <div class="btn-row" style="margin-bottom:10px;justify-content:space-between;">
+            <input type="text" id="custSearchInput" placeholder="Tìm khách theo SĐT hoặc tên..." style="max-width:280px;" oninput="renderCustomerSettingsTable()">
+            <button class="btn btn-sm btn-info" onclick="syncCustomersFromHistory()">🔄 Đồng bộ từ Lịch sử</button>
+          </div>
+          <table class="data-table">
+            <thead><tr><th>Tên khách (Bấm để mở CRM)</th><th>SĐT</th><th class="num">Đang nợ</th><th class="num">Ví tiền thừa</th></tr></thead>
+            <tbody id="customersTableBody"></tbody>
+          </table>
+        </div>
+
+        <!-- TAB 5: DỮ LIỆU & CLOUD -->
+        <div id="tabSetPane_data" style="display:none;">
+          <div class="data-section-card">
+            <h4>☁️ Đồng bộ Firebase Cloud</h4>
+            <div class="btn-row">
+              <button class="btn btn-sm btn-primary" onclick="migrateOldDataToCloud()">⬆ CHUYỂN DỮ LIỆU CŨ LÊN CLOUD</button>
+              <button class="btn btn-sm btn-info" onclick="manualSyncToCloud()">⬆ Đồng bộ Lên (Máy ➔ Cloud)</button>
+              <button class="btn btn-sm btn-success" onclick="loadAllDataFromCloud(50)">⬇ Đồng bộ Về (Cloud ➔ Máy)</button>
+              <button class="btn btn-sm btn-dark" onclick="downloadAllFromCloud()">☁️ Tải Backup Full (.jsonl)</button>
+              <button class="btn btn-sm btn-warn" onclick="document.getElementById('fileRestoreToCloud').click()">📂 Nạp file Backup (.jsonl) lên Cloud</button>
+              <input type="file" id="fileRestoreToCloud" accept=".jsonl,.txt" style="display:none;" onchange="restoreBackupToCloud(this)">
+            </div>
+          </div>
+
+          <div class="data-section-card">
+            <h4>📦 Sao lưu & Khôi phục Toàn bộ (JSONL — Đọc Chunk 5MB)</h4>
+            <div class="form-grid" style="margin-bottom:8px;">
+              <div class="field"><label>Từ ngày</label><input type="date" id="backupStart"></div>
+              <div class="field"><label>Đến ngày</label><input type="date" id="backupEnd"></div>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-sm btn-primary" onclick="backupDataJSONL()">⬇ Tải Backup (JSONL)</button>
+              <button class="btn btn-sm btn-success" onclick="triggerRestoreJSONL('merge')">⬆ Khôi phục (JSONL)</button>
+            </div>
+          </div>
+
+          <div class="data-section-card">
+            <h4>📁 Xuất / Nhập từng phần</h4>
+            <div class="btn-row" style="margin-bottom:6px;">
+              <span style="min-width:160px;font-weight:600;">Cấu hình Shop:</span>
+              <button class="btn btn-sm btn-outline" onclick="exportShopConfig()">⬇ Lưu</button>
+              <button class="btn btn-sm btn-outline" onclick="document.getElementById('fileImpShop').click()">⬆ Nạp</button>
+              <input type="file" id="fileImpShop" accept=".json" style="display:none;" onchange="importShopConfig(this)">
+            </div>
+            <div class="btn-row" style="margin-bottom:6px;">
+              <span style="min-width:160px;font-weight:600;">Danh sách Sản phẩm:</span>
+              <button class="btn btn-sm btn-outline" onclick="exportCatalog()">⬇ Lưu</button>
+              <button class="btn btn-sm btn-outline" onclick="document.getElementById('fileImpCat').click()">⬆ Nạp</button>
+              <input type="file" id="fileImpCat" accept=".json" style="display:none;" onchange="importCatalog(this)">
+            </div>
+            <div class="btn-row" style="margin-bottom:6px;">
+              <span style="min-width:160px;font-weight:600;">Danh bạ Khách hàng:</span>
+              <button class="btn btn-sm btn-success" onclick="exportCustomersExcel()">⬇ Excel</button>
+              <button class="btn btn-sm btn-warn" onclick="document.getElementById('fileImpCust').click()">⬆ Tải lên</button>
+              <input type="file" id="fileImpCust" accept=".xlsx,.xls" style="display:none;" onchange="importCustomersExcel(this)">
+            </div>
+            <div class="btn-row" style="margin-bottom:6px;">
+              <span style="min-width:160px;font-weight:600;">Lịch sử Đơn hàng (Excel):</span>
+              <button class="btn btn-sm btn-success" onclick="exportHistoryToExcel()">⬇ Xuất Excel</button>
+              <button class="btn btn-sm btn-warn" onclick="triggerImportExcel()">⬆ Khôi phục từ Excel</button>
+              <input type="file" id="fileImportHistoryExcel" accept=".xlsx,.xls" style="display:none;" onchange="importFromExcel(this)">
+            </div>
+            <div class="btn-row">
+              <span style="min-width:160px;font-weight:600;">Lịch sử Đơn hàng (JSONL):</span>
+              <button class="btn btn-sm btn-primary" onclick="exportHistoryJSONL()">⬇ Tải Backup (JSONL)</button>
+              <button class="btn btn-sm btn-info" onclick="triggerImportHistoryJSONL()">⬆ Khôi phục (JSONL)</button>
+            </div>
+          </div>
+
+          <div class="data-section-card">
+            <h4>🔑 Cấu hình Firebase Web Config (Tùy chọn nối Cloud)</h4>
+            <div class="form-grid-3" style="margin-bottom:8px;">
+              <div class="field"><label>apiKey</label><input type="text" id="fbApiKey" placeholder="AIza..."></div>
+              <div class="field"><label>authDomain</label><input type="text" id="fbAuthDomain"></div>
+              <div class="field"><label>projectId</label><input type="text" id="fbProjectId"></div>
+              <div class="field"><label>storageBucket</label><input type="text" id="fbStorageBucket"></div>
+              <div class="field"><label>messagingSenderId</label><input type="text" id="fbMessagingSenderId"></div>
+              <div class="field"><label>appId</label><input type="text" id="fbAppId"></div>
+            </div>
+            <button class="btn btn-sm btn-dark" onclick="saveFirebaseConfigUI()">💾 Lưu cấu hình Firebase</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL HỒ SƠ KHÁCH HÀNG CRM ==================== -->
+  <div id="customerDetailModal" class="modal-overlay">
+    <div class="modal-box modal-md">
+      <div class="modal-header">
+        <span>👤 Hồ Sơ Khách Hàng (CRM)</span>
+        <button class="modal-close" onclick="closeModal('customerDetailModal')">✖</button>
+      </div>
+      <div class="modal-body">
+        <div class="summary-cards summary-cards-3">
+          <div class="summary-card spend">
+            <div class="label">Tổng chi tiêu (<span id="crmOrderCount">0 đơn</span>)</div>
+            <div id="crmTotalSpent" class="value text-green">0đ</div>
+          </div>
+          <div class="summary-card red" onclick="openDebtFromCRM()" title="Click để xem chi tiết sổ nợ">
+            <div class="label">Đang nợ (Click xem Sổ nợ)</div>
+            <div id="crmDebtVal" class="value text-red">0đ</div>
+          </div>
+          <div class="summary-card green">
+            <div class="label">Ví tiền thừa / Trả trước</div>
+            <div id="crmWalletVal" class="value text-green">0đ</div>
+          </div>
+        </div>
+
+        <div class="btn-row" style="margin-bottom:10px;">
+          <button class="btn btn-sm btn-info" onclick="generateCRMDebtQR()">📱 Thanh toán Tổng Công Nợ</button>
+          <button class="btn btn-sm btn-success" onclick="topUpWalletCRM()">+ Nạp Tiền</button>
+          <button class="btn btn-sm btn-danger" onclick="clearWalletCRM()">Xóa Ví</button>
+        </div>
+
+        <!-- Gạch nợ FIFO trực tiếp -->
+        <div class="btn-row" style="margin-bottom:12px;">
+          <input type="number" id="crmPayDebtInput" min="0" placeholder="Nhập số tiền khách trả nợ (gạch FIFO)..." style="flex:1;">
+          <button class="btn btn-sm btn-primary" onclick="payDebtFromCRM()">💰 Thanh toán</button>
+        </div>
+
+        <div id="crmQrWrap" style="display:none;text-align:center;margin-bottom:12px;padding:10px;background:#f8fafc;border-radius:8px;">
+          <img id="crmVietQrImg" class="vietqr-img" alt="QR tổng nợ">
+          <div id="crmQrCaption" style="font-size:12.5px;"></div>
+        </div>
+
+        <div class="form-grid" style="margin-bottom:8px;">
+          <div class="field"><label>Tên khách hàng</label><input type="text" id="crmNameInput"></div>
+          <div class="field"><label>SĐT (Đổi SĐT sẽ chuyển toàn bộ lịch sử/nợ/ví)</label><input type="text" id="crmPhoneInput"></div>
+        </div>
+        <div class="field" style="margin-bottom:10px;"><label>Ghi chú khách hàng</label><input type="text" id="crmNoteInput"></div>
+
+        <div class="btn-row" style="justify-content:space-between;margin-bottom:14px;">
+          <button class="btn btn-sm btn-success" onclick="saveCRMDetails()">💾 LƯU THÔNG TIN</button>
+          <button class="btn btn-sm btn-danger" onclick="deleteCurrentCustomer()">🗑 XÓA KHÁCH HÀNG</button>
+        </div>
+
+        <h4 style="margin:0 0 8px;">Lịch sử mua hàng của khách</h4>
+        <div class="form-grid-4" style="margin-bottom:8px;">
+          <input type="date" id="crmFilterStart">
+          <input type="date" id="crmFilterEnd">
+          <input type="text" id="crmFilterQuery" placeholder="Mã đơn...">
+          <div class="btn-row">
+            <button class="btn btn-sm btn-primary" onclick="renderCRMHistory()">Lọc</button>
+            <button class="btn btn-sm btn-success" onclick="exportCurrentCustomerHistory()">⬇ Excel</button>
+          </div>
+        </div>
+        <table class="data-table">
+          <thead><tr><th>Mã HĐ</th><th>Ngày</th><th class="num">Tổng tiền</th><th>TT</th></tr></thead>
+          <tbody id="crmHistoryTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL TIẾN TRÌNH ==================== -->
+  <div id="progressModal" class="modal-overlay">
+    <div class="modal-box modal-sm">
+      <div class="modal-header">
+        <span>⏳ Tiến trình xử lý</span>
+        <button class="modal-close" onclick="closeModal('progressModal')">✖</button>
+      </div>
+      <div class="modal-body">
+        <div id="progressText" style="font-weight:600;">Đang chuẩn bị...</div>
+        <div class="progress-track"><div id="progressBarFill" class="progress-fill"></div></div>
+        <div id="progressPercent" style="text-align:right;font-weight:700;">0%</div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-sm btn-primary" onclick="closeModal('progressModal')">Đóng</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ==================== MODAL ĐĂNG NHẬP FIREBASE ==================== -->
+  <div id="authModal" class="modal-overlay">
+    <div class="modal-box modal-sm">
+      <div class="modal-header">
+        <span>🔐 Đăng Nhập Hệ Thống Cloud</span>
+        <button class="modal-close" onclick="enterOfflineMode()">✖</button>
+      </div>
+      <div class="modal-body">
+        <div class="field" style="margin-bottom:10px;"><label>Email</label><input type="email" id="authEmail" placeholder="email@domain.com"></div>
+        <div class="field" style="margin-bottom:10px;"><label>Mật khẩu</label><input type="password" id="authPassword" placeholder="••••••••"></div>
+        <div id="authErrorMsg" class="text-red" style="font-size:12.5px;margin-bottom:10px;"></div>
+        <div class="btn-row" style="flex-direction:column;align-items:stretch;">
+          <button class="btn btn-primary" onclick="handleLogin()">ĐĂNG NHẬP</button>
+          <button class="btn btn-outline" onclick="handleSignUp()">Đăng ký mới</button>
+          <button class="btn btn-sm btn-dark" onclick="enterOfflineMode()">Dùng ngay chế độ Offline (Không cần đăng nhập)</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- INPUT ẨN CHO RESTORE JSONL -->
+  <input type="file" id="fileRestoreJSONL" accept=".jsonl,.txt" style="display:none;">
+
+  <!-- ==================== CHATBOT "BÁO MINI" ==================== -->
+  <button id="chatbot-btn" class="chatbot-fab" onclick="toggleChatWindow()" title="Trợ lý BÁO MINI">😐</button>
+  <div id="chatbotWindow" class="chatbot-window">
+    <div class="chat-head">
+      <span>😐 BÁO MINI — Trợ lý POS</span>
+      <button class="modal-close" style="color:#fff;" onclick="toggleChatWindow()">✖</button>
+    </div>
+    <div id="chatMessages" class="chat-messages"></div>
+    <div class="chat-input-bar">
+      <input type="text" id="chatInput" placeholder="Gõ TB..., SĐT, 'bán garena 50000 sl 2', 'kho viettel'...">
+      <button class="btn btn-sm btn-primary" onclick="sendUserMessage()">Gửi</button>
+    </div>
+  </div>
+</body>
+</html>
