@@ -74,4 +74,33 @@
     width: 76mm !important;
     padding: 2mm !important;
   }
+
+  #invoiceArea,
+  body.printing-history #historyInvoiceArea {
+    box-sizing: border-box !important;
+    overflow: hidden !important;
+  }
+
+  .inv-table {
+    width: 100% !important;
+    table-layout: fixed !important;
+  }
+
+  .inv-card-box {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+    max-width: 100% !important;
+    box-sizing: border-box !important;
+    overflow: hidden !important;
+  }
+
+  .inv-card-val,
+  .inv-card-seri,
+  .inv-prod-name {
+    overflow-wrap: anywhere !important;
+    word-break: break-word !important;
+    white-space: normal !important;
+  }
 }
