@@ -375,10 +375,100 @@ table.data-table th {
 
 .inv-meta { font-size: 12.5px; margin-bottom: 8px; line-height: 1.5; }
 .inv-note-box { background: #fef9c3; padding: 4px 6px; border-radius: 4px; margin-top: 4px; font-size: 11.5px; }
-.inv-table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-bottom: 8px; }
-.inv-table th, .inv-table td { border-bottom: 1px dashed #cbd5e1; padding: 5px 2px; text-align: left; vertical-align: top; }
-.inv-prod-name { font-weight: 700; }
-.inv-card-line { font-size: 11.5px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; margin-top: 2px; word-break: break-all; }
+.invoice-card { overflow: hidden; }
+.inv-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  margin-bottom: 8px;
+}
+.inv-table th {
+  border-bottom: 1px solid #e2e8f0;
+  padding: 6px 2px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #64748b;
+  text-transform: uppercase;
+  vertical-align: bottom;
+}
+.inv-table td {
+  border-bottom: 1px dashed #e2e8f0;
+  padding: 8px 2px;
+  text-align: left;
+  vertical-align: top;
+}
+.inv-table .col-prod { width: auto; padding-right: 6px; overflow-wrap: anywhere; word-break: break-word; }
+.inv-table .col-qty { width: 32px; text-align: center; font-weight: 700; white-space: nowrap; }
+.inv-table .col-amt { width: 72px; text-align: right; font-weight: 700; white-space: nowrap; }
+.inv-prod-name {
+  font-weight: 800;
+  font-size: 13.5px;
+  color: #0f172a;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.inv-card-box {
+  margin-top: 6px;
+  background: #fffbeb;
+  border: 1px dashed #f59e0b;
+  border-radius: 6px;
+  padding: 6px 8px;
+  box-sizing: border-box;
+  max-width: 100%;
+  overflow: hidden;
+}
+.inv-card-row {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  line-height: 1.45;
+  min-width: 0;
+}
+.inv-card-row.has-divider {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px dotted #cbd5e1;
+}
+.inv-card-lbl {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 800;
+  color: #d97706;
+  letter-spacing: 0.2px;
+}
+.inv-card-lbl.seri { color: #64748b; }
+.inv-card-val {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 13px;
+  font-weight: 800;
+  color: #0f172a;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: normal;
+}
+.inv-card-seri {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 500;
+  color: #334155;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: normal;
+}
+.invoice-card.paper-k57 .inv-table .col-qty { width: 24px; }
+.invoice-card.paper-k57 .inv-table .col-amt { width: 58px; font-size: 11.5px; }
+.invoice-card.paper-k57 .inv-prod-name { font-size: 12px; }
+.invoice-card.paper-k57 .inv-card-box { padding: 4px 5px; }
+.invoice-card.paper-k57 .inv-card-lbl { font-size: 10px; }
+.invoice-card.paper-k57 .inv-card-val { font-size: 11.5px; }
+.invoice-card.paper-k57 .inv-card-seri { font-size: 10.5px; }
+.inv-card-line { font-size: 11.5px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; margin-top: 2px; overflow-wrap: anywhere; word-break: break-word; }
 .seri-txt { color: #475569; }
 body.provisional-mode .card-secret-line { display: none !important; }
 
