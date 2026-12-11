@@ -725,16 +725,19 @@
   <!-- INPUT ẨN CHO RESTORE JSONL -->
   <input type="file" id="fileRestoreJSONL" accept=".jsonl,.txt" style="display:none;">
 
-  <!-- ==================== CHATBOT "BÁO MINI" ==================== -->
+ <!-- ==================== CHATBOT "BÁO MINI" ==================== -->
   <button id="chatbot-btn" class="chatbot-fab" onclick="toggleChatWindow()" title="Trợ lý BÁO MINI">😐</button>
   <div id="chatbotWindow" class="chatbot-window">
     <div class="chat-head">
       <span>😐 BÁO MINI — Trợ lý POS</span>
-      <button class="modal-close" style="color:#fff;" onclick="toggleChatWindow()">✖</button>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <button class="btn-xs" style="background:rgba(255,255,255,0.16);color:#fff;border:1px solid rgba(255,255,255,0.28);" onclick="showMainMenu()" title="Quay về Menu chính (hoặc gõ 0 / menu)">🏠 Menu</button>
+        <button class="modal-close" style="color:#fff;" onclick="toggleChatWindow()">✖</button>
+      </div>
     </div>
     <div id="chatMessages" class="chat-messages"></div>
     <div class="chat-input-bar">
-      <input type="text" id="chatInput" placeholder="Gõ TB..., SĐT, 'bán garena 50000 sl 2', 'kho viettel'...">
+      <input type="text" id="chatInput" placeholder="Gõ TB..., SĐT, '0' hoặc 'menu' để về trang chủ...">
       <button class="btn btn-sm btn-primary" onclick="sendUserMessage()">Gửi</button>
     </div>
   </div>
