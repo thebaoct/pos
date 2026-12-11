@@ -132,6 +132,9 @@
       enterOfflineMode: Cloud.enterOfflineMode,
       handleLogin: Cloud.handleLogin,
       handleSignUp: Cloud.handleSignUp,
+      handleForgotPassword: Cloud.handleForgotPassword,
+      handleChangePassword: Cloud.handleChangePassword,
+      handleSendResetForCurrentUser: Cloud.handleSendResetForCurrentUser,
       handleLogout: Cloud.handleLogout,
 
       // Chatbot BÁO MINI
