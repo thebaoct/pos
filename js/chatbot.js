@@ -49,10 +49,8 @@
     return div;
   }
 
-  function showMainMenu() {
-    pendingAction = null;
-    appendMsg(`
-      <div><b>😐 BÁO MINI sẵn sàng!</b> Chọn nhanh hoặc gõ lệnh (VD: <code>TB...</code>, SĐT 10 số, <code>bán garena 50000 sl 2</code>, <code>kho viettel</code>):</div>
+  function getMainMenuChipsHtml() {
+    return `
       <div class="chat-chips">
         <button class="chat-chip" onclick="askOrder()">🔍 Tra đơn (gõ TB...)</button>
         <button class="chat-chip" onclick="askCustomer()">👤 Tìm Khách (gõ SĐT/Tên)</button>
@@ -61,22 +59,42 @@
         <button class="chat-chip" onclick="askCustomerDebt()">💸 Soi nợ khách</button>
         <button class="chat-chip" onclick="showDailyStats()">💰 Doanh thu nay</button>
         <button class="chat-chip" onclick="showProductList()">📦 Các loại thẻ</button>
-      </div>`, 'bot');
+      </div>`;
+  }
+
+  function getBackMenuBtnHtml() {
+    return `<div class="chat-actions" style="margin-top:6px;"><button class="btn-xs btn-outline" onclick="showMainMenu()">🏠 Về Menu chính (gõ 0)</button></div>`;
+  }
+
+  function showNotFoundWithMenu(messageHtml) {
+    pendingAction = null;
+    appendMsg(`
+      <div>${messageHtml}</div>
+      <div style="margin-top:6px;font-size:12px;color:#475569;">Chọn lại thao tác bên dưới (hoặc gõ <code>0</code> / <code>menu</code> bất cứ lúc nào):</div>
+      ${getMainMenuChipsHtml()}
+    `, 'bot');
+  }
+
+  function showMainMenu() {
+    pendingAction = null;
+    appendMsg(`
+      <div><b>😐 BÁO MINI sẵn sàng!</b> Chọn nhanh hoặc gõ lệnh (VD: <code>TB...</code>, SĐT 10 số, <code>bán garena 50000 sl 2</code>, <code>kho viettel</code>, gõ <code>0</code> để mở lại Menu):</div>
+      ${getMainMenuChipsHtml()}`, 'bot');
   }
 
   function askOrder() {
     pendingAction = 'order';
-    appendMsg('Nhập mã đơn hàng cần tra (VD: <b>TB261210-1234</b>):', 'bot');
+    appendMsg(`Nhập mã đơn hàng cần tra (VD: <b>TB261210-1234</b>):${getBackMenuBtnHtml()}`, 'bot');
   }
 
   function askCustomer() {
     pendingAction = 'customer';
-    appendMsg('Nhập <b>SĐT</b> hoặc <b>Tên khách hàng</b> cần tìm:', 'bot');
+    appendMsg(`Nhập <b>SĐT</b> hoặc <b>Tên khách hàng</b> cần tìm:${getBackMenuBtnHtml()}`, 'bot');
   }
 
   function askHistory() {
     pendingAction = 'history';
-    appendMsg('Nhập <b>SĐT</b> hoặc <b>Tên khách</b> để xem 5 đơn gần nhất:', 'bot');
+    appendMsg(`Nhập <b>SĐT</b> hoặc <b>Tên khách</b> để xem 5 đơn gần nhất:${getBackMenuBtnHtml()}`, 'bot');
   }
 
   function askDebt() {
@@ -95,7 +113,7 @@
 
   function askCustomerDebt() {
     pendingAction = 'customerDebt';
-    appendMsg('Nhập <b>SĐT</b> hoặc <b>Tên khách</b> cần soi công nợ:', 'bot');
+    appendMsg(`Nhập <b>SĐT</b> hoặc <b>Tên khách</b> cần soi công nợ:${getBackMenuBtnHtml()}`, 'bot');
   }
 
   function showDailyStats() {
@@ -135,7 +153,7 @@
     const q = orderId.trim().toUpperCase();
     const found = Store.getAllHistory().find(o => String(o.id || '').toUpperCase().includes(q));
     if (!found) {
-      appendMsg(`Không tìm thấy đơn hàng nào khớp <b>${esc(orderId)}</b>.`, 'bot');
+      showNotFoundWithMenu(`❌ Không tìm thấy đơn hàng nào khớp <b>${esc(orderId)}</b>.`);
       return;
     }
     appendMsg(`
@@ -159,7 +177,7 @@
   function lookupCustomer(query) {
     const matches = findCustomersByText(query);
     if (matches.length === 0) {
-      appendMsg(`Không tìm thấy khách hàng khớp "<b>${esc(query)}</b>".`, 'bot');
+      showNotFoundWithMenu(`❌ Không tìm thấy khách hàng khớp "<b>${esc(query)}</b>".`);
       return;
     }
     const html = matches.slice(0, 5).map(c => {
@@ -186,7 +204,7 @@
       .slice(0, 5);
 
     if (orders.length === 0) {
-      appendMsg(`Không tìm thấy đơn hàng nào cho "<b>${esc(query)}</b>".`, 'bot');
+      showNotFoundWithMenu(`❌ Không tìm thấy đơn hàng nào cho "<b>${esc(query)}</b>".`);
       return;
     }
 
@@ -287,7 +305,7 @@
       k.toLowerCase().includes(q) && Array.isArray(list) && list.length > 0
     );
     if (matches.length === 0) {
-      appendMsg(`Kho không còn thẻ nào khớp "<b>${esc(keyword)}</b>".`, 'bot');
+      showNotFoundWithMenu(`❌ Kho không còn thẻ nào khớp "<b>${esc(keyword)}</b>".`);
       return;
     }
     const html = matches.map(([k, list]) => `• <b>${esc(k)}</b>: <b class="text-green">${list.length} thẻ</b>`).join('<br>');
@@ -298,7 +316,8 @@
     const text = String(rawText || '').trim();
     if (!text) return;
 
-    if (text.toLowerCase() === 'menu' || text === '/start') {
+    const lower = text.toLowerCase();
+    if (['menu', 'home', '0', '?', '/', '/start', 'help', 'hủy', 'huy', 'quay lại', 'quay lai', 'trang chủ', 'trang chu'].includes(lower)) {
       showMainMenu();
       return;
     }
