@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <title>Kiểm thử tự động — POS Logic & Anti-Regression</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 820px; margin: 24px auto; padding: 0 16px; background: #f8fafc; }
+    .pass { color: #15803d; background: #dcfce7; padding: 8px 12px; border-radius: 6px; margin-bottom: 6px; }
+    .fail { color: #b91c1c; background: #fee2e2; padding: 8px 12px; border-radius: 6px; margin-bottom: 6px; font-weight: 700; }
+  </style>
+  <script src="../js/config.js"></script>
+  <script src="../js/calc.js"></script>
+  <script src="../js/schema-adapter.js"></script>
+  <script src="../js/store.js"></script>
+</head>
+<body>
+  <h2>✅ Kiểm thử Logic POS (Chống sửa chỗ này hỏng chỗ kia)</h2>
+  <div id="results"></div>
+  <script>
+    const out = document.getElementById('results');
+    const C = window.AppCalc;
+    let passed = 0, failed = 0;
+
+    function test(name, fn) {
+      try {
+        fn();
+        passed++;
+        out.innerHTML += `<div class="pass">PASS: ${name}</div>`;
+      } catch (e) {
+        failed++;
+        out.innerHTML += `<div class="fail">FAIL: ${name} — ${e.message}</div>`;
+      }
+    }
+    function eq(a, b, msg) {
+      if (a !== b) throw new Error(`${msg || ''} (nhận ${a}, kỳ vọng ${b})`);
+    }
+
+    test('Gộp nợ cũ 100k + đơn mới 50k + khách đưa 120k => không nhầm thành tiền thừa', () => {
+      const r = C.calcOrderSummary([{ qty: 1, sellingPrice: 50000, costPrice: 48000 }], {
+        oldDebt: 100000, includeOldDebt: true, prepaid: 120000
+      });
+      eq(r.orderNetTotal, 50000);
+      eq(r.paidForNewOrder, 50000);
+      eq(r.paidForOldDebt, 70000);
+      eq(r.newCreditExcess, 0);
+      eq(r.displayRemain, 30000);
+    });
+
+    test('Ví tiền thừa bị chặn trần bởi billCurrent sau giảm giá (không bao giờ âm)', () => {
+      const r = C.calcOrderSummary([{ qty: 1, sellingPrice: 100000, costPrice: 90000 }], {
+        discount: 30000, appliedCredit: 90000
+      });
+      eq(r.revenue, 70000);
+      eq(r.effectiveCredit, 70000);
+      eq(r.orderNetTotal, 0);
+    });
+
+    test('Chặn số âm ở phụ thu, giảm giá, trả trước', () => {
+      const r = C.calcOrderSummary([{ qty: 1, sellingPrice: 50000, costPrice: 45000 }], {
+        surcharge: -5000, discount: -10000, prepaid: -20000
+      });
+      eq(r.surcharge, 0);
+      eq(r.discount, 0);
+      eq(r.prepaid, 0);
+      eq(r.orderNetTotal, 50000);
+    });
+
+    test('Tách mã dán nhiều dòng (Tab, |, khoảng trắng)', () => {
+      const rows = C.parseBulkLines("CODE1\tSERI1\nCODE2 | SERI2\nCODE3   SERI3");
+      eq(rows.length, 3);
+      eq(rows[0].code, 'CODE1'); eq(rows[0].seri, 'SERI1');
+      eq(rows[1].code, 'CODE2'); eq(rows[1].seri, 'SERI2');
+      eq(rows[2].code, 'CODE3'); eq(rows[2].seri, 'SERI3');
+    });
+
+    test('VietQR EMVCo Offline có độ dài chuẩn và CRC-16 hợp lệ', () => {
+      const payload = C.buildVietQRPayload({ bin: '970422', accountNumber: '0123456789', amount: 50000, description: 'TT TB01' });
+      if (!payload.startsWith('000201')) throw new Error('Sai header EMVCo');
+      if (!payload.includes('5303704')) throw new Error('Thiếu mã tiền tệ VND 704');
+      const body = payload.slice(0, -4);
+      const crc = payload.slice(-4);
+      eq(C.crc16CcittFalse(body), crc, 'CRC-16 không khớp');
+    });
+
+    out.innerHTML = `<h3>Kết quả: ${passed} PASS / ${failed} FAIL</h3>` + out.innerHTML;
+  </script>
+</body>
+</html>
