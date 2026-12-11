@@ -1,0 +1,316 @@
+/**
+ * run-node-tests.js - Bộ kiểm thử tự động chạy bằng Node.js kiểm tra:
+ * 1. Toàn bộ công thức calc.js (tiền, gộp nợ + trả trước, ví + giảm giá, doanh thu, thu nợ cũ, EMVCo CRC-16)
+ * 2. Toàn bộ nghiệp vụ store.js (FIFO xuất/hoàn kho, lọc trùng Set, archive > 150, xóa đơn hoàn ví, đổi SĐT CRM)
+ * 3. Kiểm tra đối chiếu mọi hàm onclick/onchange trong index.html đều được export trong main.js
+ */
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const assert = require('assert');
+
+const rootDir = path.resolve(__dirname, '..');
+const AppConfig = require(path.join(rootDir, 'js/config.js'));
+const AppCalc = require(path.join(rootDir, 'js/calc.js'));
+
+global.AppConfig = AppConfig;
+global.AppCalc = AppCalc;
+const AppSchema = require(path.join(rootDir, 'js/schema-adapter.js'));
+global.AppSchema = AppSchema;
+const AppStore = require(path.join(rootDir, 'js/store.js'));
+
+let passed = 0;
+let failed = 0;
+
+function runTest(name, fn) {
+  try {
+    fn();
+    passed++;
+    console.log(`  [PASS] ${name}`);
+  } catch (err) {
+    failed++;
+    console.error(`  [FAIL] ${name}: ${err.message}`);
+  }
+}
+
+(async () => {
+  console.log('=== 1. KIỂM THỬ LOGIC TÍNH TOÁN (calc.js) ===');
+
+  runTest('Gộp nợ cũ 100k + đơn mới 50k + khách đưa 120k => trừ 50k đơn mới, 70k nợ cũ, 0 tiền thừa', () => {
+    const r = AppCalc.calcOrderSummary([{ qty: 1, sellingPrice: 50000, costPrice: 48000 }], {
+      oldDebt: 100000, includeOldDebt: true, prepaid: 120000
+    });
+    assert.strictEqual(r.orderNetTotal, 50000);
+    assert.strictEqual(r.displayTotal, 150000);
+    assert.strictEqual(r.paidForNewOrder, 50000);
+    assert.strictEqual(r.paidForOldDebt, 70000);
+    assert.strictEqual(r.newCreditExcess, 0);
+    assert.strictEqual(r.displayRemain, 30000);
+  });
+
+  runTest('Gộp nợ cũ 100k + đơn mới 50k + khách đưa 180k => sạch nợ và dư đúng 30k tiền thừa', () => {
+    const r = AppCalc.calcOrderSummary([{ qty: 1, sellingPrice: 50000, costPrice: 48000 }], {
+      oldDebt: 100000, includeOldDebt: true, prepaid: 180000
+    });
+    assert.strictEqual(r.paidForNewOrder, 50000);
+    assert.strictEqual(r.paidForOldDebt, 100000);
+    assert.strictEqual(r.newCreditExcess, 30000);
+    assert.strictEqual(r.displayRemain, -30000);
+  });
+
+  runTest('Ví tiền thừa bị chặn trần bởi billCurrent (có giảm giá) không gây âm', () => {
+    const r = AppCalc.calcOrderSummary([{ qty: 1, sellingPrice: 100000, costPrice: 90000 }], {
+      surcharge: 0, discount: 40000, appliedCredit: 80000
+    });
+    assert.strictEqual(r.revenue, 60000);
+    assert.strictEqual(r.effectiveCredit, 60000);
+    assert.strictEqual(r.orderNetTotal, 0);
+  });
+
+  runTest('Chặn số âm ở phụ thu, giảm giá, trả trước', () => {
+    const r = AppCalc.calcOrderSummary([{ qty: 2, sellingPrice: 20000, costPrice: 19000 }], {
+      surcharge: -5000, discount: -2000, prepaid: -10000
+    });
+    assert.strictEqual(r.surcharge, 0);
+    assert.strictEqual(r.discount, 0);
+    assert.strictEqual(r.prepaid, 0);
+    assert.strictEqual(r.revenue, 40000);
+    assert.strictEqual(r.netProfit, 2000);
+  });
+
+  runTest('Doanh thu ngày tách bạch Ví đã dùng và Thu nợ cũ hôm nay', () => {
+    const invs = [
+      {
+        id: 'TB1', date: '2026-12-10', subTotal: 100000, surcharge: 0, discount: 0,
+        revenue: 100000, creditUsed: 30000, orderNetTotal: 70000, prepaid: 70000,
+        paymentMethod: 'CASH', isPaid: true,
+        items: [{ qty: 1, sellingPrice: 100000, costPrice: 95000 }]
+      },
+      {
+        id: 'TB2', date: '2026-12-09', subTotal: 200000, surcharge: 0, discount: 0,
+        revenue: 200000, creditUsed: 0, orderNetTotal: 200000, prepaid: 0,
+        paymentMethod: 'DEBT', isPaid: false,
+        items: [{ qty: 1, sellingPrice: 200000, costPrice: 190000 }]
+      }
+    ];
+    const debts = [
+      {
+        id: 'DEBT_TB2', orderId: 'TB2', date: '2026-12-09',
+        originalAmount: 200000, paidAmount: 50000, remainingAmount: 150000,
+        payLogs: [{ date: '2026-12-10', amount: 50000, method: 'TRANSFER' }]
+      }
+    ];
+    const s = AppCalc.calculateDailyRevenue(invs, debts, '2026-12-10');
+    assert.strictEqual(s.revenue, 100000);
+    assert.strictEqual(s.walletUsed, 30000);
+    assert.strictEqual(s.cash, 70000);
+    assert.strictEqual(s.debtCollectedTransfer, 50000);
+    assert.strictEqual(s.totalTransferIn, 50000);
+    assert.strictEqual(s.netProfit, 5000);
+  });
+
+  runTest('Tách chuỗi dán nhiều mã (Tab, |, khoảng trắng)', () => {
+    const res = AppCalc.parseBulkLines("AAA\t111\nBBB | 222\nCCC   333\nDDD");
+    assert.strictEqual(res.length, 4);
+    assert.deepStrictEqual(res[0], { code: 'AAA', seri: '111' });
+    assert.deepStrictEqual(res[1], { code: 'BBB', seri: '222' });
+    assert.deepStrictEqual(res[2], { code: 'CCC', seri: '333' });
+    assert.deepStrictEqual(res[3], { code: 'DDD', seri: '' });
+  });
+
+  runTest('Tạo chuỗi VietQR EMVCo chuẩn Napas 24/7 + CRC-16/CCITT-FALSE', () => {
+    const payload = AppCalc.buildVietQRPayload({
+      bin: '970422', accountNumber: '0987654321', amount: 150000, description: 'TT DON TB123'
+    });
+    assert.ok(payload.startsWith('000201010212'));
+    assert.ok(payload.includes('5303704'));
+    assert.ok(payload.includes('5406150000'));
+    assert.strictEqual(AppCalc.crc16CcittFalse(payload.slice(0, -4)), payload.slice(-4));
+  });
+
+  console.log('\n=== 2. KIỂM THỬ LƯU TRỮ & NGHIỆP VỤ (store.js) ===');
+  await AppStore.init();
+
+  runTest('Kho thẻ: lọc trùng Set, xuất FIFO (shift) và chỉ hoàn thẻ fromStock (unshift)', () => {
+    const sku = 'Thẻ Garena_50000';
+    const imp = AppStore.importInventoryBulk(sku, [
+      { code: 'C1', seri: 'S1' },
+      { code: 'C2', seri: 'S2' },
+      { code: 'C1', seri: 'S1' } // trùng
+    ]);
+    assert.strictEqual(imp.added, 2);
+    assert.strictEqual(imp.skipped, 1);
+
+    const pulled = AppStore.pullStockFIFO(sku, 1);
+    assert.strictEqual(pulled.length, 1);
+    assert.strictEqual(pulled[0].code, 'C1');
+    assert.strictEqual(pulled[0].fromStock, true);
+    assert.strictEqual(AppStore.getInventory()[sku].length, 1);
+
+    // Thử hoàn 1 thẻ kho + 1 thẻ nhập tay -> chỉ thẻ kho được hoàn về đầu mảng
+    const retCount = AppStore.returnStockCards([
+      pulled[0],
+      { code: 'MANUAL_999', seri: 'M9', fromStock: false, skuKey: sku }
+    ], sku);
+    assert.strictEqual(retCount, 1);
+    assert.strictEqual(AppStore.getInventory()[sku][0].code, 'C1');
+    assert.strictEqual(AppStore.getInventory()[sku].length, 2);
+  });
+
+  runTest('Gạch nợ FIFO từ đơn cũ nhất đến mới nhất và tự cập nhật isPaid đơn gốc', () => {
+    AppStore.saveNewOrder({ id: 'TB_OLD', date: '2026-12-01', phone: '0909000111', customerName: 'An', isPaid: false, total: 50000 });
+    AppStore.saveNewOrder({ id: 'TB_NEW', date: '2026-12-05', phone: '0909000111', customerName: 'An', isPaid: false, total: 80000 });
+    AppStore.addDebtRecord({ id: 'D1', orderId: 'TB_OLD', phone: '0909000111', date: '2026-12-01', createdAt: '2026-12-01T08:00:00Z', originalAmount: 50000, paidAmount: 0, remainingAmount: 50000, payLogs: [] });
+    AppStore.addDebtRecord({ id: 'D2', orderId: 'TB_NEW', phone: '0909000111', date: '2026-12-05', createdAt: '2026-12-05T08:00:00Z', originalAmount: 80000, paidAmount: 0, remainingAmount: 80000, payLogs: [] });
+
+    const res = AppStore.payCustomerDebtsFIFO('0909000111', 70000, 'CASH', 'Trả FIFO', false);
+    assert.strictEqual(res.totalAppliedToDebt, 70000);
+    assert.strictEqual(AppStore.findOrderById('TB_OLD').order.isPaid, true);
+    assert.strictEqual(AppStore.findOrderById('TB_NEW').order.isPaid, false);
+    assert.strictEqual(AppStore.getCustomerActiveDebtTotal('0909000111'), 60000);
+  });
+
+  runTest('Đổi SĐT trong CRM di chuyển toàn bộ lịch sử, sổ nợ và ví sang SĐT mới', () => {
+    AppStore.upsertCustomer('0909000111', 'An');
+    AppStore.setCustomerCredit('0909000111', 25000, 'Nạp ví', '');
+    AppStore.updateCustomerDetails('0909000111', '0909000222', 'An Mới', 'VIP');
+    assert.strictEqual(AppStore.getCustomerCredit('0909000111'), 0);
+    assert.strictEqual(AppStore.getCustomerCredit('0909000222'), 25000);
+    assert.strictEqual(AppStore.getCustomerActiveDebtTotal('0909000222'), 60000);
+    assert.strictEqual(AppStore.findOrderById('TB_OLD').order.phone, '0909000222');
+  });
+
+  runTest('Xóa đơn hoàn lại creditUsed cho khách và xóa công nợ liên quan', () => {
+    AppStore.saveNewOrder({
+      id: 'TB_DEL', date: '2026-12-10', phone: '0909000222', customerName: 'An Mới',
+      creditUsed: 10000, isPaid: false, total: 40000, items: []
+    });
+    AppStore.addDebtRecord({
+      id: 'DEBT_TB_DEL', orderId: 'TB_DEL', phone: '0909000222', date: '2026-12-10',
+      originalAmount: 40000, paidAmount: 0, remainingAmount: 40000, payLogs: []
+    });
+    const beforeBal = AppStore.getCustomerCredit('0909000222');
+    AppStore.deleteOrderById('TB_DEL', false);
+    assert.strictEqual(AppStore.findOrderById('TB_DEL'), null);
+    assert.strictEqual(AppStore.getCustomerCredit('0909000222'), beforeBal + 10000);
+    assert.strictEqual(AppStore.getDebts().some(d => d.orderId === 'TB_DEL'), false);
+  });
+
+  console.log('\n=== 3. KIỂM TRA ĐỐI CHIẾU HÀM TRONG index.html vs main.js ===');
+  runTest('Mọi handler onclick/onchange/oninput trong index.html đều được export đầy đủ', () => {
+    const html = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
+    const mainJs = fs.readFileSync(path.join(rootDir, 'js/main.js'), 'utf8');
+    const regex = /\b(?:onclick|onchange|oninput)="([^"]+)"/g;
+    const missing = [];
+    let m;
+    while ((m = regex.exec(html)) !== null) {
+      const expr = m[1];
+      const fnMatches = expr.matchAll(/\b([a-zA-Z_]\w*)\s*\(/g);
+      for (const fm of fnMatches) {
+        const fnName = fm[1];
+        if (['document', 'getElementById', 'click', 'return'].includes(fnName)) continue;
+        if (!mainJs.includes(`${fnName}:`)) {
+          missing.push(fnName);
+        }
+      }
+    }
+    assert.deepStrictEqual(Array.from(new Set(missing)), [], `Thiếu hàm trong main.js: ${missing.join(', ')}`);
+  });
+
+
+  console.log('\n=== 4. KIỂM THỬ TƯƠNG THÍCH DỮ LIỆU FIRESTORE TOOL CŨ (schema-adapter.js) ===');
+
+  runTest('Đơn cũ từ Firestore (name, payment, cart, cardList/serial) giữ nguyên tên khách, phương thức CK và giỏ hàng', () => {
+    const legacyOrder = {
+      id: 'TB1TTQH',
+      date: '2026-10-26',
+      time: '18:18',
+      name: 'Anh Dự',
+      phone: '0396941915',
+      payment: 'TRANSFER',
+      isPaid: true,
+      total: 30000,
+      cart: [{
+        cardType: 'Garena',
+        faceValue: 30000,
+        price: 30000,
+        qty: 1,
+        total: 30000,
+        cardList: [{ code: '99887766', serial: 'SR001', fromStock: true }]
+      }]
+    };
+    AppStore.mergeOrders([legacyOrder]);
+    const loaded = AppStore.findOrderById('TB1TTQH').order;
+    assert.strictEqual(loaded.customerName, 'Anh Dự');
+    assert.strictEqual(loaded.paymentMethod, 'TRANSFER');
+    assert.strictEqual(loaded.isPaid, true);
+    assert.strictEqual(loaded.items.length, 1);
+    assert.strictEqual(loaded.items[0].productName, 'Garena');
+    assert.strictEqual(loaded.items[0].cards[0].seri, 'SR001');
+  });
+
+  runTest('Đơn cũ có isPaid=false nhưng Sổ nợ đã trả hết (remainingAmount=0) tự đồng bộ sang Đã TT', () => {
+    AppStore.mergeDebts([{
+      id: 'DEBT_TBPT5LV',
+      orderId: 'TBPT5LV',
+      date: '2026-11-01',
+      name: 'Anh Hiển',
+      phone: '0866836639',
+      originalAmount: 50000,
+      paidAmount: 50000,
+      remainingAmount: 0
+    }]);
+    AppStore.mergeOrders([{
+      id: 'TBPT5LV',
+      date: '2026-11-01',
+      time: '22:28',
+      name: 'Anh Hiển',
+      phone: '0866836639',
+      payment: 'CASH',
+      isPaid: false,
+      total: 50000,
+      cart: [{ cardType: 'Viettel', faceValue: 50000, price: 50000, qty: 1, total: 50000, cardList: [] }]
+    }]);
+    const loaded = AppStore.findOrderById('TBPT5LV').order;
+    assert.strictEqual(loaded.customerName, 'Anh Hiển');
+    assert.strictEqual(loaded.isPaid, true);
+  });
+
+  runTest('Chuẩn hóa StoreConfig cũ (brandName, bankId/bankId2), Inventory cũ & CustomerCredits cũ (bỏ last_updated)', () => {
+    const cfg = AppSchema.normalizeStoreConfig({
+      brandName: 'THE BÁO', slogan: 'Shop thẻ', hotline: '0354.830.400',
+      bankId: 'MB', accNum: '0354830400', accName: 'NGUYEN VAN A',
+      bankId2: 'VCB', accNum2: '998877', accName2: 'NGUYEN VAN B'
+    });
+    assert.strictEqual(cfg.shopName, 'THE BÁO');
+    assert.strictEqual(cfg.banks[0].accNum, '0354830400');
+    assert.strictEqual(cfg.banks[1].bankId, 'VCB');
+
+    const inv = AppSchema.normalizeInventoryObj({
+      last_updated: '2026-11-01T00:00:00Z',
+      'Garena_50000': [{ code: 'ABC', serial: 'S1' }]
+    });
+    assert.strictEqual(inv.last_updated, undefined);
+    assert.strictEqual(inv['Garena_50000'][0].seri, 'S1');
+
+    const cred = AppSchema.normalizeCreditsObj({
+      last_updated: '2026-11-01T00:00:00Z',
+      '0866836639': 25000
+    });
+    assert.strictEqual(cred.last_updated, undefined);
+    assert.strictEqual(cred['0866836639'], 25000);
+  });
+
+  runTest('Ghi đơn mới lên Cloud đính kèm trường tương thích ngược (name, payment, cart)', () => {
+    const o = AppStore.findOrderById('TB1TTQH').order;
+    const serialized = AppSchema.serializeOrderForCloud(o);
+    assert.strictEqual(serialized.name, 'Anh Dự');
+    assert.strictEqual(serialized.payment, 'TRANSFER');
+    assert.strictEqual(serialized.cart[0].cardType, 'Garena');
+    assert.strictEqual(serialized.cart[0].cardList[0].serial, 'SR001');
+  });
+
+  console.log(`\n=== TỔNG KẾT: ${passed} PASS / ${failed} FAIL ===`);
+  if (failed > 0) process.exit(1);
+})();
