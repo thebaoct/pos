@@ -501,18 +501,27 @@
         invBody.innerHTML = '<tr><td colspan="3" class="empty-cell">Trống</td></tr>';
       } else {
         invBody.innerHTML = posState.cartItems.map(it => {
+          const faceLabel = C.toNonNegativeNumber(it.face) > 0 ? ` x${C.formatMoney(it.face)}` : '';
           const cardLines = (it.cards || [])
             .filter(c => c.code || c.seri)
-            .map((c, idx) => `<div class="inv-card-line card-secret-line">• #${idx + 1}: <b>${escapeHtml(c.code)}</b>${c.seri ? ` <span class="seri-txt">(Seri: ${escapeHtml(c.seri)})</span>` : ''}</div>`)
+            .map(c => {
+              const codeHtml = c.code
+                ? `<div class="inv-card-row"><span class="inv-card-lbl">MÃ:</span><span class="inv-card-val">${escapeHtml(C.formatReadableCode(c.code))}</span></div>`
+                : '';
+              const seriHtml = c.seri
+                ? `<div class="inv-card-row${c.code ? ' has-divider' : ''}"><span class="inv-card-lbl seri">SERI:</span><span class="inv-card-seri">${escapeHtml(c.seri)}</span></div>`
+                : '';
+              return `<div class="inv-card-box card-secret-line">${codeHtml}${seriHtml}</div>`;
+            })
             .join('');
           return `
             <tr>
-              <td>
-                <div class="inv-prod-name">${escapeHtml(it.productName)} (${C.formatMoney(it.face)})</div>
+              <td class="col-prod">
+                <div class="inv-prod-name">${escapeHtml(it.productName)}${faceLabel}</div>
                 ${cardLines}
               </td>
-              <td class="num">${it.qty}</td>
-              <td class="num">${C.formatMoney(it.total)}</td>
+              <td class="col-qty">${it.qty}</td>
+              <td class="col-amt">${C.formatMoney(it.total)}</td>
             </tr>`;
         }).join('');
       }
