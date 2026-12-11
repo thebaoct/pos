@@ -218,6 +218,115 @@
     }
   }
 
+  function formatFirebaseAuthError(err) {
+    const code = (err && err.code) || '';
+    if (code === 'auth/invalid-email') return 'Địa chỉ email không hợp lệ.';
+    if (code === 'auth/user-not-found') return 'Không tìm thấy tài khoản nào với email này.';
+    if (code === 'auth/wrong-password' || code === 'auth/invalid-credential') return 'Mật khẩu hiện tại không chính xác.';
+    if (code === 'auth/weak-password') return 'Mật khẩu mới quá yếu (tối thiểu 6 ký tự).';
+    if (code === 'auth/too-many-requests') return 'Bạn thao tác quá nhiều lần. Vui lòng thử lại sau ít phút.';
+    if (code === 'auth/requires-recent-login') return 'Phiên đăng nhập đã cũ. Vui lòng đăng xuất rồi đăng nhập lại để đổi mật khẩu.';
+    return (err && err.message) || code || 'Lỗi không xác định.';
+  }
+
+  async function handleForgotPassword() {
+    const errEl = document.getElementById('authErrorMsg');
+    const okEl = document.getElementById('authStatusMsg');
+    if (errEl) errEl.textContent = '';
+    if (okEl) okEl.textContent = '';
+
+    if (!auth) {
+      if (errEl) errEl.textContent = 'Chưa cấu hình Firebase API Key. Hãy cấu hình trong Cài đặt → Dữ liệu.';
+      return;
+    }
+
+    const email = (document.getElementById('authEmail')?.value || '').trim();
+    if (!email || !email.includes('@')) {
+      if (errEl) errEl.textContent = 'Vui lòng nhập Email (Gmail) đã đăng ký vào ô Email phía trên trước khi bấm Quên mật khẩu.';
+      return;
+    }
+
+    try {
+      auth.languageCode = 'vi';
+      await auth.sendPasswordResetEmail(email);
+      if (okEl) {
+        okEl.textContent = `✅ Đã gửi email đặt lại mật khẩu tới ${email}. Hãy mở Gmail (kiểm tra cả mục Spam) và bấm vào liên kết xác minh để đặt mật khẩu mới.`;
+      }
+    } catch (err) {
+      if (errEl) errEl.textContent = `Không gửi được email khôi phục: ${formatFirebaseAuthError(err)}`;
+    }
+  }
+
+  async function handleChangePassword() {
+    const msgEl = document.getElementById('cpStatusMsg');
+    const setMsg = (txt, isErr) => {
+      if (!msgEl) return;
+      msgEl.textContent = txt;
+      msgEl.className = isErr ? 'text-red' : 'text-green';
+    };
+    setMsg('', false);
+
+    if (!auth || !currentUser || !currentUser.email) {
+      setMsg('Bạn cần đăng nhập tài khoản Cloud (Firebase) để đổi mật khẩu.', true);
+      return;
+    }
+
+    const curPass = document.getElementById('cpCurrentPass')?.value || '';
+    const newPass = document.getElementById('cpNewPass')?.value || '';
+    const confirmPass = document.getElementById('cpConfirmPass')?.value || '';
+
+    if (!curPass || !newPass || !confirmPass) {
+      setMsg('Vui lòng nhập đầy đủ Mật khẩu hiện tại, Mật khẩu mới và Xác nhận mật khẩu.', true);
+      return;
+    }
+    if (newPass.length < 6) {
+      setMsg('Mật khẩu mới phải có tối thiểu 6 ký tự.', true);
+      return;
+    }
+    if (newPass !== confirmPass) {
+      setMsg('Mật khẩu xác nhận không khớp với mật khẩu mới.', true);
+      return;
+    }
+    if (newPass === curPass) {
+      setMsg('Mật khẩu mới phải khác mật khẩu hiện tại.', true);
+      return;
+    }
+
+    try {
+      const cred = global.firebase.auth.EmailAuthProvider.credential(currentUser.email, curPass);
+      await currentUser.reauthenticateWithCredential(cred);
+      await currentUser.updatePassword(newPass);
+      if (document.getElementById('cpCurrentPass')) document.getElementById('cpCurrentPass').value = '';
+      if (document.getElementById('cpNewPass')) document.getElementById('cpNewPass').value = '';
+      if (document.getElementById('cpConfirmPass')) document.getElementById('cpConfirmPass').value = '';
+      setMsg('✅ Đổi mật khẩu thành công! Mật khẩu mới có hiệu lực ngay lập tức.', false);
+    } catch (err) {
+      setMsg(`Đổi mật khẩu thất bại: ${formatFirebaseAuthError(err)}`, true);
+    }
+  }
+
+  async function handleSendResetForCurrentUser() {
+    const msgEl = document.getElementById('cpStatusMsg');
+    const setMsg = (txt, isErr) => {
+      if (!msgEl) return;
+      msgEl.textContent = txt;
+      msgEl.className = isErr ? 'text-red' : 'text-green';
+    };
+    setMsg('', false);
+
+    if (!auth || !currentUser || !currentUser.email) {
+      setMsg('Bạn đang ở chế độ Offline. Hãy đăng nhập hoặc dùng mục Quên mật khẩu ở màn hình đăng nhập.', true);
+      return;
+    }
+    try {
+      auth.languageCode = 'vi';
+      await auth.sendPasswordResetEmail(currentUser.email);
+      setMsg(`✅ Đã gửi liên kết đặt lại mật khẩu tới Gmail ${currentUser.email} (kiểm tra cả hộp thư Spam).`, false);
+    } catch (err) {
+      setMsg(`Không gửi được email đặt lại mật khẩu: ${formatFirebaseAuthError(err)}`, true);
+    }
+  }
+
   async function handleLogout() {
     if (!confirm('Bạn có chắc muốn đăng xuất khỏi Firebase?')) return;
     localStorage.removeItem('thebao_prefer_offline');
@@ -595,6 +704,9 @@
     enterOfflineMode,
     handleLogin,
     handleSignUp,
+    handleForgotPassword,
+    handleChangePassword,
+    handleSendResetForCurrentUser,
     handleLogout,
     loadConfigsFromCloud,
     loadAllDataFromCloud,
