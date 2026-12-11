@@ -1,0 +1,77 @@
+/* print.css - Quy tắc in hóa đơn nhiệt khổ K80 (80mm) & K57 (58mm) */
+@media print {
+  @page {
+    margin: 2mm;
+  }
+
+  body {
+    background: #fff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  /* Ẩn toàn bộ bảng điều khiển, topbar, chatbot, toast */
+  .topbar,
+  .stats-bar,
+  .pos-left-col,
+  .invoice-actions-panel,
+  .chatbot-fab,
+  .chatbot-window,
+  .app-toast,
+  .modal-overlay {
+    display: none !important;
+  }
+
+  /* Mặc định in hóa đơn chính (#invoiceArea) */
+  .main-grid {
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  #invoiceArea {
+    display: block !important;
+    box-shadow: none !important;
+    border: none !important;
+    margin: 0 auto !important;
+    width: 76mm !important;
+    max-width: 76mm !important;
+    padding: 2mm !important;
+  }
+
+  #invoiceArea.paper-k57 {
+    width: 54mm !important;
+    max-width: 54mm !important;
+    font-size: 11px !important;
+  }
+
+  /* Khi in từ Modal Chi tiết Lịch sử (body.printing-history) */
+  body.printing-history .main-grid {
+    display: none !important;
+  }
+
+  body.printing-history #historyDetailModal {
+    display: block !important;
+    position: static !important;
+    background: #fff !important;
+    padding: 0 !important;
+  }
+
+  body.printing-history #historyDetailModal .modal-box {
+    box-shadow: none !important;
+    border: none !important;
+    max-height: none !important;
+    width: 76mm !important;
+    margin: 0 auto !important;
+  }
+
+  body.printing-history #historyDetailModal .modal-header,
+  body.printing-history #historyDetailModal .modal-footer {
+    display: none !important;
+  }
+
+  body.printing-history #historyInvoiceArea {
+    width: 76mm !important;
+    padding: 2mm !important;
+  }
+}
