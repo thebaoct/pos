@@ -201,6 +201,30 @@ input[readonly] { background: #f1f5f9; color: #475569; }
   cursor: pointer;
   font-weight: 700;
 }
+.btn-icon-edit {
+  background: #e0f2fe;
+  color: #0369a1;
+  border: none;
+  border-radius: 5px;
+  padding: 3px 6px;
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 12px;
+}
+.cat-item-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-right: 6px;
+}
+.cat-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
 
 /* Alerts & Banners */
 .edit-banner {

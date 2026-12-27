@@ -311,6 +311,41 @@ function runTest(name, fn) {
     assert.strictEqual(serialized.cart[0].cardList[0].serial, 'SR001');
   });
 
-  console.log(`\n=== TỔNG KẾT: ${passed} PASS / ${failed} FAIL ===`);
+  
+console.log('\n=== 5. KIỂM THỬ ĐỔI TÊN SẢN PHẨM & XÓA DỮ LIỆU KHI ĐỔI TÀI KHOẢN ===');
+
+runTest('Đổi tên sản phẩm tự động chuyển toàn bộ mã thẻ tồn kho sang key mới không mất thẻ', () => {
+  const oldKey = AppCalc.makeInventoryKey('Garena', 50000);
+  const newKey = AppCalc.makeInventoryKey('Garena VN', 50000);
+  AppStore.clearInventoryKey(oldKey);
+  AppStore.clearInventoryKey(newKey);
+  AppStore.importInventoryBulk(oldKey, [{ code: 'GRN-111', seri: 'S1' }, { code: 'GRN-222', seri: 'S2' }]);
+  const moved = AppStore.renameProductInventoryKeys('Garena', 'Garena VN');
+  assert.strictEqual(moved, 1);
+  assert.strictEqual((AppStore.getInventory()[oldKey] || []).length, 0);
+  assert.strictEqual((AppStore.getInventory()[newKey] || []).length, 2);
+});
+
+runTest('resetLocalDataForAccountSwitch xóa sạch đơn hàng, công nợ, khách hàng, cửa hàng nhưng GIỮ NGUYÊN Firebase Config', () => {
+  AppStore.saveFirebaseConfig({ apiKey: 'TEST_KEY', projectId: 'test-proj' });
+  AppStore.saveStoreConfig({ shopName: 'SHOP CŨ', slogan: 'Old', hotline: '0999', paperSize: 'K80', banks: [] });
+  AppStore.upsertCustomer('0909000111', 'Khách Cũ');
+  AppStore.setCustomerCredit('0909000111', 25000, 'test', '');
+  AppStore.saveNewOrder({
+    id: 'TB_OLD_01', date: '2026-12-27', time: '10:00:00',
+    phone: '0909000111', customerName: 'Khách Cũ', items: [],
+    subTotal: 50000, revenue: 50000, orderNetTotal: 50000, total: 50000,
+    prepaid: 50000, paymentMethod: 'CASH', isPaid: true
+  });
+  AppStore.resetLocalDataForAccountSwitch();
+  assert.strictEqual(AppStore.getActiveHistory().length, 0);
+  assert.strictEqual(AppStore.getDebts().length, 0);
+  assert.strictEqual(Object.keys(AppStore.getCustomers()).length, 0);
+  assert.strictEqual(Object.keys(AppStore.getCustomerCredits()).length, 0);
+  assert.strictEqual(AppStore.getStoreConfig().shopName, AppConfig.DEFAULT_STORE_CONFIG.shopName);
+  assert.strictEqual(AppStore.getFirebaseConfig().apiKey, 'TEST_KEY');
+});
+
+console.log(`\n=== TỔNG KẾT: ${passed} PASS / ${failed} FAIL ===`);
   if (failed > 0) process.exit(1);
 })();

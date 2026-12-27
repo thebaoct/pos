@@ -17,6 +17,7 @@
   let selectedCatId = null;
   let selectedProdId = null;
   let draftCatalog = [];
+  let pendingProductRenames = [];
 
   function $(id) { return document.getElementById(id); }
 
@@ -267,6 +268,7 @@
   function openSettings() {
     loadShopTabUI();
     draftCatalog = JSON.parse(JSON.stringify(Store.getCatalog()));
+    pendingProductRenames = [];
     selectedCatId = draftCatalog[0]?.id || null;
     selectedProdId = draftCatalog[0]?.products?.[0]?.id || null;
     renderCatalogEditor();
@@ -346,16 +348,22 @@
 
     catListEl.innerHTML = draftCatalog.map(c => `
       <div class="cat-item ${c.id === selectedCatId ? 'active' : ''}" onclick="selectCategory('${esc(c.id)}')">
-        <span>${esc(c.name)}</span>
-        <button class="btn-icon-del" onclick="event.stopPropagation();deleteCategory('${esc(c.id)}')">✖</button>
+        <span class="cat-item-name">${esc(c.name)}</span>
+        <div class="cat-item-actions">
+          <button class="btn-icon-edit" title="Đổi tên danh mục" onclick="event.stopPropagation();editCategoryName('${esc(c.id)}')">✏️</button>
+          <button class="btn-icon-del" title="Xóa danh mục" onclick="event.stopPropagation();deleteCategory('${esc(c.id)}')">✖</button>
+        </div>
       </div>`).join('') || '<div class="empty-cell">Chưa có danh mục</div>';
 
     const curCat = draftCatalog.find(c => c.id === selectedCatId);
     const prods = curCat ? curCat.products : [];
     prodListEl.innerHTML = prods.map(p => `
       <div class="cat-item ${p.id === selectedProdId ? 'active' : ''}" onclick="selectProduct('${esc(p.id)}')">
-        <span>${esc(p.name)}</span>
-        <button class="btn-icon-del" onclick="event.stopPropagation();deleteProduct('${esc(p.id)}')">✖</button>
+        <span class="cat-item-name">${esc(p.name)}</span>
+        <div class="cat-item-actions">
+          <button class="btn-icon-edit" title="Đổi tên sản phẩm" onclick="event.stopPropagation();editProductName('${esc(p.id)}')">✏️</button>
+          <button class="btn-icon-del" title="Xóa sản phẩm" onclick="event.stopPropagation();deleteProduct('${esc(p.id)}')">✖</button>
+        </div>
       </div>`).join('') || '<div class="empty-cell">Chọn danh mục</div>';
 
     const curProd = prods.find(p => p.id === selectedProdId);
@@ -392,6 +400,21 @@
     renderCatalogEditor();
   }
 
+  function editCategoryName(catId) {
+    const cat = draftCatalog.find(c => c.id === catId);
+    if (!cat) return;
+    const nextName = prompt('Nhập tên mới cho danh mục:', cat.name);
+    if (nextName === null) return;
+    const trimmed = nextName.trim();
+    if (!trimmed) {
+      alert('Tên danh mục không được để trống.');
+      return;
+    }
+    if (trimmed === cat.name) return;
+    cat.name = trimmed;
+    renderCatalogEditor();
+  }
+
   function deleteCategory(catId) {
     if (!confirm('Xóa danh mục này cùng toàn bộ sản phẩm bên trong?')) return;
     draftCatalog = draftCatalog.filter(c => c.id !== catId);
@@ -411,6 +434,23 @@
     const id = 'prod_' + Date.now();
     cat.products.push({ id, name: name.trim(), prices: [{ face: 10000, sell: 10000, cost: 9600, surcharge: 0 }] });
     selectedProdId = id;
+    renderCatalogEditor();
+  }
+
+  function editProductName(prodId) {
+    const cat = draftCatalog.find(c => c.id === selectedCatId);
+    const prod = cat?.products.find(p => p.id === prodId);
+    if (!prod) return;
+    const nextName = prompt('Nhập tên mới cho sản phẩm:', prod.name);
+    if (nextName === null) return;
+    const trimmed = nextName.trim();
+    if (!trimmed) {
+      alert('Tên sản phẩm không được để trống.');
+      return;
+    }
+    if (trimmed === prod.name) return;
+    pendingProductRenames.push({ oldName: prod.name, newName: trimmed });
+    prod.name = trimmed;
     renderCatalogEditor();
   }
 
@@ -450,6 +490,13 @@
 
   function saveCatalogSettings() {
     Store.saveCatalog(JSON.parse(JSON.stringify(draftCatalog)));
+    if (pendingProductRenames.length > 0 && Store.renameProductInventoryKeys) {
+      for (const r of pendingProductRenames) {
+        Store.renameProductInventoryKeys(r.oldName, r.newName);
+      }
+      pendingProductRenames = [];
+      renderInventorySettingsTab();
+    }
     POS.populateCatalogDropdowns();
     POS.showToast('✅ Đã lưu danh sách sản phẩm & bảng giá!');
   }
@@ -907,8 +954,10 @@
     selectCategory,
     selectProduct,
     addCategory,
+    editCategoryName,
     deleteCategory,
     addProduct,
+    editProductName,
     deleteProduct,
     addPrice,
     updateDraftPrice,

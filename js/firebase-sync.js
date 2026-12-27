@@ -16,9 +16,14 @@
   let db = null;
   let currentUser = null;
   let isOfflineMode = false;
-  let isApplyingRemote = false;
+  let remoteApplyDepth = 0;
+
+  function isApplyingRemote() {
+    return remoteApplyDepth > 0;
+  }
 
   const LOGIN_GUARD_KEY = 'thebao_login_guard_v1';
+  const LAST_UID_KEY = 'thebao_last_uid_v1';
 
   function getUserRoot() {
     if (!db || !currentUser) return null;
@@ -109,9 +114,28 @@
           const loginBtn = document.getElementById('btnOpenLogin');
           if (loginBtn) loginBtn.style.display = 'none';
 
-          await loadConfigsFromCloud();
-          if (Store.getActiveHistory().length === 0) {
-            await loadAllDataFromCloud(15, true);
+          const lastUid = localStorage.getItem(LAST_UID_KEY);
+          const isAccountSwitched = Boolean(lastUid && lastUid !== user.uid);
+
+          if (isAccountSwitched) {
+            remoteApplyDepth++;
+            try {
+              await Store.resetLocalDataForAccountSwitch();
+              if (global.AppPOS && global.AppPOS.startNewOrderClean) {
+                global.AppPOS.startNewOrderClean(true);
+              }
+            } finally {
+              remoteApplyDepth = Math.max(0, remoteApplyDepth - 1);
+            }
+          }
+
+          localStorage.setItem(LAST_UID_KEY, user.uid);
+
+          if (isAccountSwitched || Store.getActiveHistory().length === 0) {
+            // Tài khoản mới đăng nhập hoặc vừa đổi tài khoản: tải thông tin cửa hàng + 50 đơn gần nhất từ Cloud (nếu có)
+            await loadAllDataFromCloud(50, true);
+          } else {
+            await loadConfigsFromCloud();
           }
           if (global.AppUI && global.AppUI.refreshAllViews) {
             global.AppUI.refreshAllViews();
@@ -328,10 +352,17 @@
   }
 
   async function handleLogout() {
-    if (!confirm('Bạn có chắc muốn đăng xuất khỏi Firebase?')) return;
+    if (!confirm('Bạn có chắc muốn đăng xuất khỏi Firebase?\n(Dữ liệu cửa hàng hiện tại trên máy sẽ được xóa sạch để tránh lẫn khi đăng nhập tài khoản khác; dữ liệu trên Cloud vẫn được giữ nguyên.)')) return;
     localStorage.removeItem('thebao_prefer_offline');
-    if (auth) {
-      await auth.signOut();
+    localStorage.removeItem(LAST_UID_KEY);
+    remoteApplyDepth++;
+    try {
+      await Store.resetLocalDataForAccountSwitch();
+      if (auth) {
+        await auth.signOut();
+      }
+    } finally {
+      remoteApplyDepth = Math.max(0, remoteApplyDepth - 1);
     }
     location.reload();
   }
@@ -356,18 +387,18 @@
   // ==================== REALTIME AUTO SYNC LISTENERS ====================
   function bindStoreEvents() {
     Store.on('storeConfig:saved', (cfg) => {
-      if (isApplyingRemote || !isCloudReady()) return;
+      if (isApplyingRemote() || !isCloudReady()) return;
       getUserRoot().collection('Configs').doc('StoreConfig').set(cfg, { merge: true }).catch(console.warn);
     });
 
     Store.on('catalog:saved', (catalog) => {
-      if (isApplyingRemote || !isCloudReady()) return;
+      if (isApplyingRemote() || !isCloudReady()) return;
       getUserRoot().collection('Configs').doc('ProductCatalog').set({ items: catalog }, { merge: true }).catch(console.warn);
     });
 
     // Tách từng SKU thành 1 document trong Inventory/{skuKey} tránh ghi đè đa thiết bị
     Store.on('inventory:updated', ({ skuKey, list }) => {
-      if (isApplyingRemote || !isCloudReady()) return;
+      if (isApplyingRemote() || !isCloudReady()) return;
       const docRef = getUserRoot().collection('Inventory').doc(safeDocId(skuKey));
       if (!list || list.length === 0) {
         docRef.delete().catch(console.warn);
@@ -377,17 +408,17 @@
     });
 
     Store.on('customer:saved', (customer) => {
-      if (isApplyingRemote || !isCloudReady()) return;
+      if (isApplyingRemote() || !isCloudReady()) return;
       getUserRoot().collection('Customers').doc(safeDocId(customer.phone)).set(customer, { merge: true }).catch(console.warn);
     });
 
     Store.on('customers:bulkSaved', (list) => {
-      if (isApplyingRemote || !isCloudReady()) return;
+      if (isApplyingRemote() || !isCloudReady()) return;
       syncAllCustomersToCloud(list).catch(console.warn);
     });
 
     Store.on('customer:migrated', ({ oldPhone, newPhone, customer }) => {
-      if (isApplyingRemote || !isCloudReady()) return;
+      if (isApplyingRemote() || !isCloudReady()) return;
       const root = getUserRoot();
       root.collection('Customers').doc(safeDocId(oldPhone)).delete().catch(console.warn);
       root.collection('Customers').doc(safeDocId(newPhone)).set(customer, { merge: true }).catch(console.warn);
@@ -399,13 +430,13 @@
     });
 
     Store.on('customer:deleted', (summary) => {
-      if (isApplyingRemote || !isCloudReady()) return;
+      if (isApplyingRemote() || !isCloudReady()) return;
       deleteCustomerFromCloud(summary).catch(console.warn);
     });
 
     // Tách từng khách hàng thành 1 document trong CustomerCredits/{phone}
     Store.on('credit:updated', ({ phone, balance, log }) => {
-      if (isApplyingRemote || !isCloudReady()) return;
+      if (isApplyingRemote() || !isCloudReady()) return;
       const root = getUserRoot();
       const ref = root.collection('CustomerCredits').doc(safeDocId(phone));
       if (balance <= 0) {
@@ -419,7 +450,7 @@
     });
 
     Store.on('order:saved', (order) => {
-      if (isApplyingRemote || !isCloudReady()) return;
+      if (isApplyingRemote() || !isCloudReady()) return;
       const root = getUserRoot();
       const payload = Schema ? Schema.serializeOrderForCloud(order) : order;
       root.collection('Invoices').doc(safeDocId(order.id)).set(payload, { merge: true }).catch(console.warn);
@@ -427,20 +458,20 @@
     });
 
     Store.on('order:deleted', ({ id, date }) => {
-      if (isApplyingRemote || !isCloudReady()) return;
+      if (isApplyingRemote() || !isCloudReady()) return;
       const root = getUserRoot();
       root.collection('Invoices').doc(safeDocId(id)).delete().catch(console.warn);
       getTreeOrderRef(root, safeDocId(id), date).delete().catch(console.warn);
     });
 
     Store.on('debt:saved', (debt) => {
-      if (isApplyingRemote || !isCloudReady()) return;
+      if (isApplyingRemote() || !isCloudReady()) return;
       const payload = Schema ? Schema.serializeDebtForCloud(debt) : debt;
       getUserRoot().collection('Debts').doc(safeDocId(debt.id)).set(payload, { merge: true }).catch(console.warn);
     });
 
     Store.on('debt:deleted', (debt) => {
-      if (isApplyingRemote || !isCloudReady()) return;
+      if (isApplyingRemote() || !isCloudReady()) return;
       getUserRoot().collection('Debts').doc(safeDocId(debt.id)).delete().catch(console.warn);
     });
   }
@@ -497,7 +528,7 @@
   async function loadConfigsFromCloud() {
     if (!isCloudReady()) return;
     const root = getUserRoot();
-    isApplyingRemote = true;
+    remoteApplyDepth++;
     try {
       const [cfgSnap, catSnap, invSnap, credSnap, legacyInvSnap, legacyCredSnap] = await Promise.all([
         root.collection('Configs').doc('StoreConfig').get(),
@@ -541,7 +572,7 @@
     } catch (e) {
       console.warn('Lỗi tải cấu hình Cloud:', e);
     } finally {
-      isApplyingRemote = false;
+      remoteApplyDepth = Math.max(0, remoteApplyDepth - 1);
     }
   }
 
@@ -552,7 +583,7 @@
     }
     const root = getUserRoot();
     if (!silent && global.AppUI) global.AppUI.openProgress('Đang tải dữ liệu từ Cloud...', 15);
-    isApplyingRemote = true;
+    remoteApplyDepth++;
     try {
       await loadConfigsFromCloud();
       if (!silent && global.AppUI) global.AppUI.updateProgress(40, 'Đang tải Khách hàng & Sổ nợ...');
@@ -583,7 +614,7 @@
       console.error('Lỗi loadAllDataFromCloud:', err);
       if (!silent) alert('Lỗi tải dữ liệu từ Cloud: ' + err.message);
     } finally {
-      isApplyingRemote = false;
+      remoteApplyDepth = Math.max(0, remoteApplyDepth - 1);
     }
   }
 

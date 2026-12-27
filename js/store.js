@@ -314,6 +314,87 @@
     emit('inventory:updated', { skuKey, list: [] });
   }
 
+  function renameProductInventoryKeys(oldProductName, newProductName) {
+    const oldSlug = String(oldProductName || '').trim();
+    const newSlug = String(newProductName || '').trim();
+    if (!oldSlug || !newSlug || oldSlug === newSlug) return 0;
+
+    const prefix = oldSlug + '_';
+    const movedKeys = [];
+    for (const key of Object.keys(state.inventory)) {
+      if (key.startsWith(prefix)) {
+        const suffix = key.slice(prefix.length);
+        const newKey = `${newSlug}_${suffix}`;
+        const oldCards = Array.isArray(state.inventory[key]) ? state.inventory[key] : [];
+        const existingCards = Array.isArray(state.inventory[newKey]) ? state.inventory[newKey] : [];
+        const seen = new Set(existingCards.map(c => c.code));
+        const merged = [...existingCards];
+        for (const c of oldCards) {
+          if (c && c.code && !seen.has(c.code)) {
+            seen.add(c.code);
+            merged.push(c);
+          }
+        }
+        state.inventory[newKey] = merged;
+        delete state.inventory[key];
+        movedKeys.push({ oldKey: key, newKey, list: merged });
+      }
+    }
+
+    if (movedKeys.length > 0) {
+      persistKey('inventory');
+      for (const m of movedKeys) {
+        emit('inventory:updated', { skuKey: m.oldKey, list: [] });
+        emit('inventory:updated', { skuKey: m.newKey, list: m.list });
+      }
+    }
+    return movedKeys.length;
+  }
+
+  async function resetLocalDataForAccountSwitch() {
+    // Xóa toàn bộ dữ liệu cửa hàng cũ trên máy, GIỮ NGUYÊN firebaseConfig
+    state.storeConfig = deepClone(CFG.DEFAULT_STORE_CONFIG);
+    state.productCatalog = deepClone(CFG.DEFAULT_PRODUCT_CATALOG);
+    state.inventory = {};
+    state.customers = {};
+    state.invoiceHistory = [];
+    state.invoiceHistory_archive = [];
+    state.debts = [];
+    state.customerCredits = {};
+    state.creditLogs = [];
+
+    const keysToReset = [
+      'storeConfig',
+      'productCatalog',
+      'inventory',
+      'customers',
+      'invoiceHistory',
+      'invoiceHistory_archive',
+      'debts',
+      'customerCredits',
+      'creditLogs'
+    ];
+
+    const tasks = [];
+    for (const prop of keysToReset) {
+      const storageKey = STORAGE_KEYS[prop];
+      if (lfInstance) {
+        tasks.push(lfInstance.removeItem(storageKey).catch(err => {
+          console.warn(`Không xóa được IndexedDB key ${storageKey}:`, err);
+        }));
+      }
+      try {
+        if (typeof global.localStorage !== 'undefined') {
+          global.localStorage.removeItem(storageKey);
+        }
+      } catch (e) {
+        console.warn(`Không xóa được localStorage key ${storageKey}:`, e);
+      }
+    }
+    await Promise.all(tasks);
+    return state;
+  }
+
   // ==================== CUSTOMERS ====================
   function upsertCustomer(phone, name, extra) {
     const p = C.sanitizePhone(phone) || C.generateGuestPhone();
@@ -885,6 +966,8 @@
     pullStockFIFO,
     returnStockCards,
     clearInventoryKey,
+    renameProductInventoryKeys,
+    resetLocalDataForAccountSwitch,
     upsertCustomer,
     syncCustomersFromAllHistory,
     updateCustomerDetails,
