@@ -757,3 +757,67 @@ body.provisional-mode .card-secret-line { display: none !important; }
 .btn-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .order-link { color: var(--primary); font-weight: 700; text-decoration: none; }
 .order-link:hover { text-decoration: underline; }
+
+/* Customer Autocomplete Dropdown (Thông tin đơn hàng) */
+.autocomplete-field {
+  position: relative;
+}
+.cust-suggest-list {
+  display: none;
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  margin-top: 3px;
+  background: #ffffff;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  box-shadow: 0 10px 24px rgba(15, 23, 42, 0.14);
+  max-height: 220px;
+  overflow-y: auto;
+  z-index: 60;
+}
+.cust-suggest-list.open {
+  display: block;
+}
+.cust-suggest-item {
+  padding: 7px 10px;
+  cursor: pointer;
+  border-bottom: 1px solid #f1f5f9;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+}
+.cust-suggest-item:last-child {
+  border-bottom: none;
+}
+.cust-suggest-item:hover {
+  background: #eff6ff;
+}
+.cust-suggest-item .sug-main {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cust-suggest-item .sug-sub {
+  color: #64748b;
+  font-weight: 500;
+  margin-left: 4px;
+}
+.cust-suggest-item .sug-badges {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.sug-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 5px;
+  border-radius: 4px;
+  white-space: nowrap;
+}
+.sug-badge.debt { background: #fee2e2; color: #b91c1c; }
+.sug-badge.cred { background: #dcfce7; color: #15803d; }

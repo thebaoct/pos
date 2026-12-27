@@ -81,13 +81,15 @@
             <label for="inpDate">Ngày bán</label>
             <input type="date" id="inpDate" onchange="renderAll()">
           </div>
-          <div class="field">
+          <div class="field autocomplete-field">
             <label for="inpPhone">SĐT Khách hàng (trống = tự sinh KH_XXXXXX)</label>
-            <input type="text" id="inpPhone" placeholder="VD: 0901234567" oninput="onCustomerPhoneInput()">
+            <input type="text" id="inpPhone" placeholder="VD: 0901234567" autocomplete="off" oninput="onCustomerPhoneInput()" onfocus="onCustomerPhoneInput()">
+            <div id="phoneSuggestList" class="cust-suggest-list"></div>
           </div>
-          <div class="field">
+          <div class="field autocomplete-field">
             <label for="inpCustomerName">Tên Khách hàng</label>
-            <input type="text" id="inpCustomerName" placeholder="Khách lẻ" oninput="renderAll()">
+            <input type="text" id="inpCustomerName" placeholder="Khách lẻ" autocomplete="off" oninput="onCustomerNameInput()" onfocus="onCustomerNameInput()">
+            <div id="nameSuggestList" class="cust-suggest-list"></div>
           </div>
         </div>
         <div class="field" style="margin-top:8px;">

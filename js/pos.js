@@ -326,8 +326,108 @@
   }
 
   // ==================== KHÁCH HÀNG, TIỀN THỪA & NỢ CŨ ====================
+  function normalizeVN(str) {
+    return String(str || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/đ/g, 'd')
+      .trim();
+  }
+
+  function hideCustomerSuggestions() {
+    const pList = $('phoneSuggestList');
+    const nList = $('nameSuggestList');
+    if (pList) pList.classList.remove('open');
+    if (nList) nList.classList.remove('open');
+  }
+
+  function renderCustomerSuggestions(mode, rawQuery) {
+    const targetEl = mode === 'phone' ? $('phoneSuggestList') : $('nameSuggestList');
+    const otherEl = mode === 'phone' ? $('nameSuggestList') : $('phoneSuggestList');
+    if (otherEl) otherEl.classList.remove('open');
+    if (!targetEl) return;
+
+    const qRaw = String(rawQuery || '').trim();
+    if (!qRaw) {
+      targetEl.classList.remove('open');
+      targetEl.innerHTML = '';
+      return;
+    }
+
+    const qNorm = normalizeVN(qRaw);
+    const qDigits = C.sanitizePhone(qRaw);
+    const allCusts = Object.values(Store.getCustomers() || {});
+
+    const scored = [];
+    for (const c of allCusts) {
+      const cPhone = String(c.phone || '');
+      const cName = String(c.name || '');
+      const cNameNorm = normalizeVN(cName);
+      const cPhoneLower = cPhone.toLowerCase();
+
+      let score = 0;
+      if (mode === 'phone') {
+        if (qDigits && cPhone.startsWith(qDigits)) score = 3;
+        else if (qDigits && cPhone.includes(qDigits)) score = 2;
+        else if (cPhoneLower.includes(qNorm) || (qNorm && cNameNorm.includes(qNorm))) score = 1;
+      } else {
+        if (cNameNorm.startsWith(qNorm)) score = 3;
+        else if (cNameNorm.includes(qNorm)) score = 2;
+        else if (qDigits && cPhone.includes(qDigits)) score = 1;
+      }
+
+      if (score > 0) scored.push({ c, score });
+    }
+
+    scored.sort((a, b) => b.score - a.score || String(a.c.name || '').localeCompare(String(b.c.name || '')));
+    const top = scored.slice(0, 8);
+
+    if (top.length === 0) {
+      targetEl.classList.remove('open');
+      targetEl.innerHTML = '';
+      return;
+    }
+
+    targetEl.innerHTML = top.map(({ c }) => {
+      const debt = Store.getCustomerActiveDebtTotal(c.phone);
+      const cred = Store.getCustomerCredit(c.phone);
+      const badges = [
+        debt > 0 ? `<span class="sug-badge debt">Nợ ${C.formatMoney(debt)}</span>` : '',
+        cred > 0 ? `<span class="sug-badge cred">Ví ${C.formatMoney(cred)}</span>` : ''
+      ].filter(Boolean).join('');
+
+      const primaryTxt = mode === 'phone'
+        ? `<b>${escapeHtml(c.name || 'Khách hàng')}</b> <span class="sug-sub">${escapeHtml(c.phone)}</span>`
+        : `<b>${escapeHtml(c.name || 'Khách hàng')}</b> <span class="sug-sub">${escapeHtml(c.phone)}</span>`;
+
+      return `
+        <div class="cust-suggest-item" onmousedown="event.preventDefault();selectCustomerSuggestion('${escapeHtml(c.phone)}')">
+          <div class="sug-main">${primaryTxt}</div>
+          ${badges ? `<div class="sug-badges">${badges}</div>` : ''}
+        </div>`;
+    }).join('');
+    targetEl.classList.add('open');
+  }
+
+  function selectCustomerSuggestion(phone) {
+    const p = C.sanitizePhone(phone);
+    const cust = Store.getCustomers()[p];
+    if ($('inpPhone')) $('inpPhone').value = cust ? cust.phone : p;
+    if ($('inpCustomerName') && cust) $('inpCustomerName').value = cust.name || '';
+    hideCustomerSuggestions();
+
+    const creditBal = Store.getCustomerCredit(p);
+    if (posState.appliedCredit > creditBal) {
+      posState.appliedCredit = 0;
+    }
+    renderCustomerAlerts();
+    renderAll();
+  }
+
   function onCustomerPhoneInput() {
-    const phone = C.sanitizePhone($('inpPhone')?.value || '');
+    const rawVal = $('inpPhone')?.value || '';
+    const phone = C.sanitizePhone(rawVal);
     const cust = Store.getCustomers()[phone];
     if (cust && $('inpCustomerName') && !posState.isEditMode) {
       $('inpCustomerName').value = cust.name || '';
@@ -337,8 +437,26 @@
     if (posState.appliedCredit > creditBal) {
       posState.appliedCredit = 0;
     }
+    renderCustomerSuggestions('phone', rawVal);
     renderCustomerAlerts();
     renderAll();
+  }
+
+  function onCustomerNameInput() {
+    const rawVal = $('inpCustomerName')?.value || '';
+    renderCustomerSuggestions('name', rawVal);
+    renderAll();
+  }
+
+  if (typeof document !== 'undefined') {
+    document.addEventListener('click', (e) => {
+      if (!e.target || !e.target.closest || !e.target.closest('.autocomplete-field')) {
+        hideCustomerSuggestions();
+      }
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') hideCustomerSuggestions();
+    });
   }
 
   function renderCustomerAlerts() {
@@ -1040,6 +1158,9 @@
     copyCartCodes,
     formatCartCodesText,
     onCustomerPhoneInput,
+    onCustomerNameInput,
+    selectCustomerSuggestion,
+    hideCustomerSuggestions,
     renderCustomerAlerts,
     applyCreditToOrder,
     clearCreditManual,

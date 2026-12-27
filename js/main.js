@@ -23,6 +23,8 @@
       clearCreditManual: POS.clearCreditManual,
       renderAll: POS.renderAll,
       onCustomerPhoneInput: POS.onCustomerPhoneInput,
+      onCustomerNameInput: POS.onCustomerNameInput,
+      selectCustomerSuggestion: POS.selectCustomerSuggestion,
 
       // Khu vực Chọn sản phẩm & Giỏ hàng
       onCategoryChange: POS.onCategoryChange,
