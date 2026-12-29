@@ -275,6 +275,7 @@
     renderInventorySettingsTab();
     renderCustomerSettingsTable();
     loadFirebaseConfigTabUI();
+    loadGoogleSheetConfigTabUI();
     switchSettingTab('shop');
     HD.openModal('settingsModal');
   }
@@ -639,6 +640,62 @@
     }
   }
 
+  function loadGoogleSheetConfigTabUI() {
+    const gs = Store.getGoogleSheetConfig() || {};
+    if ($('gsEnabled')) $('gsEnabled').checked = Boolean(gs.enabled);
+    if ($('gsWebAppUrl')) $('gsWebAppUrl').value = gs.webAppUrl || '';
+    if ($('gsSecretToken')) $('gsSecretToken').value = gs.secretToken || '';
+    if ($('gsSheetName')) $('gsSheetName').value = gs.sheetName || 'HoaDon';
+  }
+
+  function readGoogleSheetConfigFromInputs() {
+    return {
+      enabled: Boolean($('gsEnabled')?.checked),
+      webAppUrl: ($('gsWebAppUrl')?.value || '').trim(),
+      secretToken: ($('gsSecretToken')?.value || '').trim(),
+      sheetName: ($('gsSheetName')?.value || '').trim() || 'HoaDon'
+    };
+  }
+
+  function saveGoogleSheetConfigUI() {
+    const cfg = readGoogleSheetConfigFromInputs();
+    if (cfg.enabled && (!cfg.webAppUrl || !cfg.secretToken)) {
+      alert('Khi bật đồng bộ Google Sheet, vui lòng nhập đủ Web App URL và Mã bí mật (Secret Token).');
+      return;
+    }
+    Store.saveGoogleSheetConfig(cfg);
+    const st = $('gsStatusMsg');
+    if (st) {
+      st.className = 'text-green';
+      st.textContent = cfg.enabled
+        ? '✅ Đã lưu & BẬT đồng bộ song song lên Google Sheet!'
+        : '✅ Đã lưu cấu hình Google Sheet (hiện đang tắt tự động đồng bộ).';
+    }
+    POS.showToast('💾 Đã lưu cấu hình Google Sheet!');
+  }
+
+  async function testGoogleSheetConnectionUI() {
+    const st = $('gsStatusMsg');
+    const cfg = readGoogleSheetConfigFromInputs();
+    if (st) {
+      st.className = '';
+      st.textContent = '⏳ Đang kiểm tra kết nối Apps Script...';
+    }
+    try {
+      const res = await global.AppGSheet.testGoogleSheetConnection(cfg);
+      if (st) {
+        st.className = 'text-green';
+        const sheetsInfo = Array.isArray(res.yearSheets) && res.yearSheets.length ? res.yearSheets.join(', ') : (res.sheetName || cfg.sheetName);
+        st.textContent = `✅ ${res.message || 'Kết nối thành công!'} (Trang tính: ${sheetsInfo} — tổng ${res.totalRows || 0} đơn).`;
+      }
+    } catch (err) {
+      if (st) {
+        st.className = 'text-red';
+        st.textContent = `❌ Kết nối thất bại: ${err.message}`;
+      }
+    }
+  }
+
   async function backupDataJSONL() {
     const start = $('backupStart')?.value || '';
     const end = $('backupEnd')?.value || '';
@@ -970,6 +1027,8 @@
     syncCustomersFromHistory,
     addNewCustomer,
     saveFirebaseConfigUI,
+    saveGoogleSheetConfigUI,
+    testGoogleSheetConnectionUI,
     backupDataJSONL,
     restoreDataJSONL,
     triggerRestoreJSONL,

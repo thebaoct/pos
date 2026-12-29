@@ -100,12 +100,8 @@
     const paymentMethod = String(raw.paymentMethod || raw.payment || 'CASH').trim().toUpperCase();
     const validPayment = ['CASH', 'TRANSFER', 'DEBT'].includes(paymentMethod) ? paymentMethod : 'CASH';
 
-    const noteParts = [];
-    if (raw.note) noteParts.push(String(raw.note).trim());
-    else {
-      if (raw.publicNote) noteParts.push(String(raw.publicNote).trim());
-      if (raw.internalNote) noteParts.push(`[Nội bộ] ${String(raw.internalNote).trim()}`);
-    }
+    const publicNote = String(raw.publicNote || '').trim();
+    const internalNote = String(raw.note !== undefined ? raw.note : (raw.internalNote || '')).trim();
 
     let netProfit = raw.netProfit;
     if (netProfit === undefined) {
@@ -120,9 +116,9 @@
       createdAt: raw.createdAt || raw.last_updated || new Date().toISOString(),
       phone,
       customerName,
-      note: noteParts.filter(Boolean).join(' | '),
-      publicNote: raw.publicNote || '',
-      internalNote: raw.internalNote || '',
+      note: internalNote,
+      publicNote,
+      internalNote,
       items,
       subTotal: subTotal || revenue,
       surcharge,
@@ -299,6 +295,8 @@
     if (!order) return order;
     return {
       ...order,
+      publicNote: String(order.publicNote || '').trim(),
+      internalNote: String(order.note || order.internalNote || '').trim(),
       name: order.customerName,
       payment: order.paymentMethod,
       cart: (order.items || []).map(it => ({

@@ -19,6 +19,8 @@ global.AppCalc = AppCalc;
 const AppSchema = require(path.join(rootDir, 'js/schema-adapter.js'));
 global.AppSchema = AppSchema;
 const AppStore = require(path.join(rootDir, 'js/store.js'));
+global.AppStore = AppStore;
+const AppGSheet = require(path.join(rootDir, 'js/gsheet-sync.js'));
 
 let passed = 0;
 let failed = 0;
@@ -344,6 +346,66 @@ runTest('resetLocalDataForAccountSwitch xóa sạch đơn hàng, công nợ, kh�
   assert.strictEqual(Object.keys(AppStore.getCustomerCredits()).length, 0);
   assert.strictEqual(AppStore.getStoreConfig().shopName, AppConfig.DEFAULT_STORE_CONFIG.shopName);
   assert.strictEqual(AppStore.getFirebaseConfig().apiKey, 'TEST_KEY');
+});
+
+
+console.log('\n=== 6. KIỂM THỬ GHI CHÚ CÔNG KHAI & ĐỒNG BỘ 15 CỘT GOOGLE SHEET ===');
+
+runTest('normalizeOrder & serializeOrderForCloud giữ tách bạch publicNote và note nội bộ', () => {
+  const norm = AppSchema.normalizeOrder({
+    id: 'TB_PUB_01', date: '2026-12-29', time: '17:10:00',
+    phone: '0901234567', customerName: 'Anh A',
+    publicNote: 'Bảo hành 24h', note: 'Khách quen',
+    items: [], subTotal: 50000, revenue: 50000, orderNetTotal: 50000, total: 50000,
+    prepaid: 50000, paymentMethod: 'TRANSFER', isPaid: true
+  });
+  assert.strictEqual(norm.publicNote, 'Bảo hành 24h');
+  assert.strictEqual(norm.note, 'Khách quen');
+  const ser = AppSchema.serializeOrderForCloud(norm);
+  assert.strictEqual(ser.publicNote, 'Bảo hành 24h');
+  assert.strictEqual(ser.internalNote, 'Khách quen');
+});
+
+runTest('AppGSheet.mapOrderToSheetRow ánh xạ chính xác đủ 15 cột đúng thứ tự', () => {
+  const expectedHeaders = [
+    'MaDon', 'Ngay', 'Gio', 'SDT', 'KhachHang',
+    'DoanhThu', 'PhuThu', 'GiamGia', 'DungVi', 'ThucThuDon',
+    'TraTruoc', 'PhuongThuc', 'DaThanhToan', 'LaiRong', 'GhiChu'
+  ];
+  assert.deepStrictEqual(AppGSheet.SHEET_HEADERS, expectedHeaders);
+  const row = AppGSheet.mapOrderToSheetRow({
+    id: 'TB_GS_01', date: '2026-12-29', time: '17:15:00',
+    phone: '0901234567', customerName: 'Anh B',
+    revenue: 100000, surcharge: 5000, discount: 10000, creditUsed: 15000,
+    orderNetTotal: 80000, prepaid: 80000, paymentMethod: 'TRANSFER',
+    isPaid: true, netProfit: 12000, publicNote: 'Cảm ơn quý khách', note: 'Đã giao'
+  });
+  assert.deepStrictEqual(Object.keys(row), expectedHeaders);
+  assert.strictEqual(row.MaDon, 'TB_GS_01');
+  assert.strictEqual(row.DoanhThu, 100000);
+  assert.strictEqual(row.ThucThuDon, 80000);
+  assert.strictEqual(row.DaThanhToan, 'TRUE');
+  assert.strictEqual(row.LaiRong, 12000);
+  assert.strictEqual(row.GhiChu, '[Công khai] Cảm ơn quý khách | [Nội bộ] Đã giao');
+});
+
+
+runTest('AppGSheet.resolveYearSheetName tự chia 1 năm = 1 trang tính (HoaDon_2026, HoaDon_2027)', () => {
+  assert.strictEqual(AppGSheet.resolveYearSheetName('HoaDon', '2026-12-29'), 'HoaDon_2026');
+  assert.strictEqual(AppGSheet.resolveYearSheetName('HoaDon', '2027-01-01'), 'HoaDon_2027');
+  assert.strictEqual(AppGSheet.resolveYearSheetName('HoaDon_2026', '2025-08-15'), 'HoaDon_2025');
+});
+
+runTest('AppGSheet.mergeLocalAndSheetOrders ưu tiên hiển thị nội bộ trước và lọc trùng MaDon từ Sheet', () => {
+  const local = [{ id: 'TB_001', revenue: 50000 }, { id: 'TB_002', revenue: 100000 }];
+  const sheet = [
+    { MaDon: 'TB_001', DoanhThu: 50000, _sheetName: 'HoaDon_2026' },
+    { MaDon: 'TB_OLD_2025', DoanhThu: 200000, _sheetName: 'HoaDon_2025' }
+  ];
+  const merged = AppGSheet.mergeLocalAndSheetOrders(local, sheet);
+  assert.strictEqual(merged.localList.length, 2);
+  assert.strictEqual(merged.sheetOnly.length, 1);
+  assert.strictEqual(merged.sheetOnly[0].MaDon, 'TB_OLD_2025');
 });
 
 console.log(`\n=== TỔNG KẾT: ${passed} PASS / ${failed} FAIL ===`);

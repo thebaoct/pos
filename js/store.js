@@ -20,7 +20,8 @@
     debts: 'thebao_debts',
     customerCredits: 'thebao_customer_credit',
     creditLogs: 'thebao_credit_logs',
-    firebaseConfig: 'thebao_firebase_config'
+    firebaseConfig: 'thebao_firebase_config',
+    googleSheetConfig: 'thebao_gsheet_config'
   };
 
   const state = {
@@ -34,6 +35,7 @@
     customerCredits: {},      // { "0901234567": 50000 }
     creditLogs: [],           // [{ id, phone, delta, balanceAfter, reason, orderId, date, time }]
     firebaseConfig: null,
+    googleSheetConfig: null,
     ready: false
   };
 
@@ -79,7 +81,8 @@
       debts: [],
       customerCredits: {},
       creditLogs: [],
-      firebaseConfig: deepClone(CFG.DEFAULT_FIREBASE_CONFIG)
+      firebaseConfig: deepClone(CFG.DEFAULT_FIREBASE_CONFIG),
+      googleSheetConfig: deepClone(CFG.DEFAULT_GSHEET_CONFIG || { enabled: false, webAppUrl: "", secretToken: "", sheetName: "HoaDon" })
     };
 
     for (const [prop, storageKey] of Object.entries(STORAGE_KEYS)) {
@@ -157,6 +160,7 @@
   function getCustomerCredits() { return state.customerCredits; }
   function getCreditLogs() { return state.creditLogs; }
   function getFirebaseConfig() { return state.firebaseConfig; }
+  function getGoogleSheetConfig() { return state.googleSheetConfig || deepClone(CFG.DEFAULT_GSHEET_CONFIG); }
 
   function getCustomerCredit(phone) {
     const p = C.sanitizePhone(phone);
@@ -222,6 +226,13 @@
     persistKey('firebaseConfig');
     emit('firebaseConfig:saved', state.firebaseConfig);
     return state.firebaseConfig;
+  }
+
+  function saveGoogleSheetConfig(gsCfg) {
+    state.googleSheetConfig = Object.assign({}, CFG.DEFAULT_GSHEET_CONFIG, gsCfg);
+    persistKey('googleSheetConfig');
+    emit('googleSheetConfig:saved', state.googleSheetConfig);
+    return state.googleSheetConfig;
   }
 
   // ==================== INVENTORY (FIFO) ====================
@@ -954,6 +965,7 @@
     getCustomerCredits,
     getCreditLogs,
     getFirebaseConfig,
+    getGoogleSheetConfig,
     getCustomerCredit,
     getCustomerActiveDebtTotal,
     getCustomerActiveDebts,
@@ -962,6 +974,7 @@
     saveStoreConfig,
     saveCatalog,
     saveFirebaseConfig,
+    saveGoogleSheetConfig,
     importInventoryBulk,
     pullStockFIFO,
     returnStockCards,

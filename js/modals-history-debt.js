@@ -401,7 +401,7 @@
       PhuongThuc: o.paymentMethod || 'CASH',
       DaThanhToan: o.isPaid ? 'TRUE' : 'FALSE',
       LaiRong: Number(o.netProfit || 0),
-      GhiChu: o.note || '',
+      GhiChu: [o.publicNote ? `[Công khai] ${o.publicNote}` : '', o.note || ''].filter(Boolean).join(' | '),
       __CartData_JSON__: JSON.stringify(o.items || [])
     }));
 
@@ -473,6 +473,7 @@
         <thead><tr><th class="col-prod">SẢN PHẨM</th><th class="col-qty">SL</th><th class="col-amt">THÀNH TIỀN</th></tr></thead>
         <tbody>${itemsHtml}</tbody>
       </table>
+      ${o.publicNote ? `<div class="inv-public-note-box"><b>Ghi chú:</b> ${esc(o.publicNote)}</div>` : ''}
       <div class="inv-totals">
         <div class="inv-row"><span>Tạm tính:</span><span>${C.formatMoneyVND(o.subTotal)}</span></div>
         ${o.surcharge > 0 ? `<div class="inv-row"><span>Phụ thu:</span><span>+${C.formatMoneyVND(o.surcharge)}</span></div>` : ''}

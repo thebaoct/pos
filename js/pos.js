@@ -645,6 +645,19 @@
       }
     }
 
+    // Ghi chú công khai hiển thị trên hóa đơn
+    const pubNoteVal = ($('inpPublicNote')?.value || '').trim();
+    const pubNoteBox = $('invPublicNoteBox');
+    if (pubNoteBox) {
+      if (pubNoteVal) {
+        pubNoteBox.style.display = 'block';
+        pubNoteBox.innerHTML = `<b>Ghi chú:</b> ${escapeHtml(pubNoteVal)}`;
+      } else {
+        pubNoteBox.style.display = 'none';
+        pubNoteBox.innerHTML = '';
+      }
+    }
+
     // Tổng tiền
     if ($('outSubTotal')) $('outSubTotal').textContent = C.formatMoneyVND(summary.subTotal);
     toggleRow('rowSurcharge', summary.surcharge > 0, 'outSurcharge', '+' + C.formatMoneyVND(summary.surcharge));
@@ -869,6 +882,7 @@
 
     const orderDate = $('inpDate')?.value || C.getTodayISO();
     const orderNote = ($('inpNote')?.value || '').trim();
+    const orderPublicNote = ($('inpPublicNote')?.value || '').trim();
 
     // 1. Trừ ví tiền thừa nếu có dùng
     if (summary.effectiveCredit > 0) {
@@ -903,6 +917,7 @@
       phone,
       customerName: custName,
       note: orderNote,
+      publicNote: orderPublicNote,
       items: JSON.parse(JSON.stringify(posState.cartItems)),
       subTotal: summary.subTotal,
       surcharge: summary.surcharge,
@@ -963,6 +978,7 @@
       phone,
       customerName: custName,
       note: ($('inpNote')?.value || '').trim(),
+      publicNote: ($('inpPublicNote')?.value || '').trim(),
       items: JSON.parse(JSON.stringify(posState.cartItems)),
       subTotal: summary.subTotal,
       surcharge: summary.surcharge,
@@ -1006,6 +1022,7 @@
     if ($('inpPhone')) $('inpPhone').value = order.phone || '';
     if ($('inpCustomerName')) $('inpCustomerName').value = order.customerName || '';
     if ($('inpNote')) $('inpNote').value = order.note || '';
+    if ($('inpPublicNote')) $('inpPublicNote').value = order.publicNote || '';
     if ($('inpSurcharge')) $('inpSurcharge').value = order.surcharge || 0;
     if ($('inpDiscount')) $('inpDiscount').value = order.discount || 0;
     if ($('inpPrepaid')) $('inpPrepaid').value = order.prepaid || 0;
@@ -1057,6 +1074,7 @@
     if ($('inpPhone')) $('inpPhone').value = '';
     if ($('inpCustomerName')) $('inpCustomerName').value = '';
     if ($('inpNote')) $('inpNote').value = '';
+    if ($('inpPublicNote')) $('inpPublicNote').value = '';
     if ($('inpSurcharge')) $('inpSurcharge').value = 0;
     if ($('inpDiscount')) $('inpDiscount').value = 0;
     if ($('inpPrepaid')) $('inpPrepaid').value = 0;

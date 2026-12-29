@@ -121,6 +121,13 @@
     appId: ''
   };
 
+  const DEFAULT_GSHEET_CONFIG = {
+    enabled: false,
+    webAppUrl: '',
+    secretToken: '',
+    sheetName: 'HoaDon'
+  };
+
   function getBankByCode(code) {
     const upper = String(code || '').trim().toUpperCase();
     return VN_BANKS.find(b => b.code === upper || b.bin === upper) || {
@@ -136,6 +143,7 @@
     DEFAULT_STORE_CONFIG,
     DEFAULT_PRODUCT_CATALOG,
     DEFAULT_FIREBASE_CONFIG,
+    DEFAULT_GSHEET_CONFIG,
     ACTIVE_HISTORY_LIMIT: 150,
     FIRESTORE_BATCH_LIMIT: 300,
     CHUNK_READ_BYTES: 5 * 1024 * 1024, // 5MB

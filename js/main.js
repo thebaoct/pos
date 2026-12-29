@@ -102,6 +102,9 @@
 
       // Tab Dữ liệu & Cloud
       saveFirebaseConfigUI: CS.saveFirebaseConfigUI,
+      saveGoogleSheetConfigUI: CS.saveGoogleSheetConfigUI,
+      testGoogleSheetConnectionUI: CS.testGoogleSheetConnectionUI,
+      syncAllOrdersToGoogleSheet: () => global.AppGSheet && global.AppGSheet.syncAllOrdersToGoogleSheet(),
       migrateOldDataToCloud: Cloud.migrateOldDataToCloud,
       manualSyncToCloud: Cloud.manualSyncToCloud,
       loadAllDataFromCloud: Cloud.loadAllDataFromCloud,
@@ -152,6 +155,9 @@
       askCustomerDebt: Bot.askCustomerDebt,
       showDailyStats: Bot.showDailyStats,
       showProductList: Bot.showProductList,
+      askSheetQuery: Bot.askSheetQuery,
+      querySheetMoreHistory: Bot.querySheetMoreHistory,
+      querySheetByYear: Bot.querySheetByYear,
       copyDebtReminder: Bot.copyDebtReminder
     });
 
