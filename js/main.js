@@ -105,6 +105,10 @@
       saveGoogleSheetConfigUI: CS.saveGoogleSheetConfigUI,
       testGoogleSheetConnectionUI: CS.testGoogleSheetConnectionUI,
       syncAllOrdersToGoogleSheet: () => global.AppGSheet && global.AppGSheet.syncAllOrdersToGoogleSheet(),
+      restoreAllDataFromGoogleSheet: () => global.AppGSheet && global.AppGSheet.restoreAllDataFromGoogleSheet(),
+      flushGoogleSheetQueueUI: () => global.AppGSheet && global.AppGSheet.flushPendingQueue(true),
+      exportEncryptedConnectionBundle: CS.exportEncryptedConnectionBundle,
+      importEncryptedConnectionBundle: CS.importEncryptedConnectionBundle,
       migrateOldDataToCloud: Cloud.migrateOldDataToCloud,
       manualSyncToCloud: Cloud.manualSyncToCloud,
       loadAllDataFromCloud: Cloud.loadAllDataFromCloud,
@@ -219,6 +223,7 @@
 
     // Khởi tạo Firebase (tự động chuyển Offline nếu chưa nhập API Key)
     global.AppCloud.initFirebase();
+    if (global.AppGSheet && global.AppGSheet.updateTopbarStatus) global.AppGSheet.updateTopbarStatus();
   }
 
   if (document.readyState === 'loading') {

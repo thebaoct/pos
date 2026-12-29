@@ -641,11 +641,20 @@
   }
 
   function loadGoogleSheetConfigTabUI() {
-    const gs = Store.getGoogleSheetConfig() || {};
+    const gs = (global.AppGSheet && global.AppGSheet.getConfig)
+      ? global.AppGSheet.getConfig()
+      : (Store.getGoogleSheetConfig() || {});
     if ($('gsEnabled')) $('gsEnabled').checked = Boolean(gs.enabled);
     if ($('gsWebAppUrl')) $('gsWebAppUrl').value = gs.webAppUrl || '';
     if ($('gsSecretToken')) $('gsSecretToken').value = gs.secretToken || '';
     if ($('gsSheetName')) $('gsSheetName').value = gs.sheetName || 'HoaDon';
+    const scopeEl = $('gsScopeInfo');
+    if (scopeEl && global.AppGSheet && global.AppGSheet.getAccountScope) {
+      const sc = global.AppGSheet.getAccountScope();
+      const pending = global.AppGSheet.getPendingCount ? global.AppGSheet.getPendingCount() : 0;
+      scopeEl.textContent = `🔒 Cấu hình gắn riêng cho phiên: ${sc === 'offline' ? 'Offline cục bộ' : 'UID ' + sc.slice(0, 10) + '...'}` +
+        (pending > 0 ? ` — Đang chờ gửi bù: ${pending} mục` : '');
+    }
   }
 
   function readGoogleSheetConfigFromInputs() {
@@ -663,12 +672,17 @@
       alert('Khi bật đồng bộ Google Sheet, vui lòng nhập đủ Web App URL và Mã bí mật (Secret Token).');
       return;
     }
-    Store.saveGoogleSheetConfig(cfg);
+    if (global.AppGSheet && global.AppGSheet.saveScopedConfig) {
+      global.AppGSheet.saveScopedConfig(cfg);
+    } else {
+      Store.saveGoogleSheetConfig(cfg);
+    }
+    loadGoogleSheetConfigTabUI();
     const st = $('gsStatusMsg');
     if (st) {
       st.className = 'text-green';
       st.textContent = cfg.enabled
-        ? '✅ Đã lưu & BẬT đồng bộ song song lên Google Sheet!'
+        ? '✅ Đã lưu & BẬT đồng bộ song song (gắn riêng cho tài khoản hiện tại)!'
         : '✅ Đã lưu cấu hình Google Sheet (hiện đang tắt tự động đồng bộ).';
     }
     POS.showToast('💾 Đã lưu cấu hình Google Sheet!');
@@ -686,13 +700,145 @@
       if (st) {
         st.className = 'text-green';
         const sheetsInfo = Array.isArray(res.yearSheets) && res.yearSheets.length ? res.yearSheets.join(', ') : (res.sheetName || cfg.sheetName);
-        st.textContent = `✅ ${res.message || 'Kết nối thành công!'} (Trang tính: ${sheetsInfo} — tổng ${res.totalRows || 0} đơn).`;
+        const sysInfo = Array.isArray(res.sysSheets) && res.sysSheets.length ? ` | Tab hệ thống: ${res.sysSheets.length}` : '';
+        st.textContent = `✅ ${res.message || 'Kết nối thành công!'} (Hóa đơn: ${sheetsInfo} — ${res.totalRows || 0} đơn${sysInfo}).`;
       }
     } catch (err) {
       if (st) {
         st.className = 'text-red';
         st.textContent = `❌ Kết nối thất bại: ${err.message}`;
       }
+    }
+  }
+
+  // ==================== XUẤT / NHẬP GÓI CẤU HÌNH MÃ HÓA (FB + SHEET) ====================
+  function bytesToBase64(bytes) {
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return btoa(bin);
+  }
+
+  function base64ToBytes(b64) {
+    const bin = atob(b64);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  async function deriveAesKeyFromPassword(password, saltBytes) {
+    const enc = new TextEncoder();
+    const baseKey = await global.crypto.subtle.importKey(
+      'raw',
+      enc.encode(password),
+      { name: 'PBKDF2' },
+      false,
+      ['deriveKey']
+    );
+    return global.crypto.subtle.deriveKey(
+      { name: 'PBKDF2', salt: saltBytes, iterations: 100000, hash: 'SHA-256' },
+      baseKey,
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt', 'decrypt']
+    );
+  }
+
+  async function exportEncryptedConnectionBundle() {
+    if (!global.crypto || !global.crypto.subtle) {
+      alert('Trình duyệt hiện tại không hỗ trợ Web Crypto (hãy mở bằng HTTPS hoặc localhost/Chrome mới).');
+      return;
+    }
+    const pass = prompt('Đặt MẬT KHẨU để khóa gói cấu hình kết nối (Firebase + Google Sheet) — tối thiểu 4 ký tự:');
+    if (pass === null) return;
+    if (pass.length < 4) {
+      alert('Mật khẩu quá ngắn (tối thiểu 4 ký tự).');
+      return;
+    }
+    try {
+      const fbCfg = Store.getFirebaseConfig() || {};
+      const gsCfg = (global.AppGSheet && global.AppGSheet.getConfig)
+        ? global.AppGSheet.getConfig()
+        : (Store.getGoogleSheetConfig() || {});
+      const payload = JSON.stringify({
+        v: 1,
+        exportedAt: new Date().toISOString(),
+        firebaseConfig: fbCfg,
+        googleSheetConfig: gsCfg
+      });
+
+      const salt = global.crypto.getRandomValues(new Uint8Array(16));
+      const iv = global.crypto.getRandomValues(new Uint8Array(12));
+      const key = await deriveAesKeyFromPassword(pass, salt);
+      const cipherBuf = await global.crypto.subtle.encrypt(
+        { name: 'AES-GCM', iv },
+        key,
+        new TextEncoder().encode(payload)
+      );
+      const cipherBytes = new Uint8Array(cipherBuf);
+      const combined = new Uint8Array(salt.length + iv.length + cipherBytes.length);
+      combined.set(salt, 0);
+      combined.set(iv, salt.length);
+      combined.set(cipherBytes, salt.length + iv.length);
+
+      const tokenStr = 'TBCFG1:' + bytesToBase64(combined);
+      try {
+        await navigator.clipboard.writeText(tokenStr);
+        POS.showToast('🔐 Đã copy chuỗi cấu hình mã hóa vào Clipboard!');
+      } catch (e) {}
+      prompt('Chuỗi cấu hình kết nối ĐÃ MÃ HÓA (copy để dán sang máy mới):', tokenStr);
+    } catch (err) {
+      alert('Lỗi mã hóa gói cấu hình: ' + err.message);
+    }
+  }
+
+  async function importEncryptedConnectionBundle() {
+    if (!global.crypto || !global.crypto.subtle) {
+      alert('Trình duyệt hiện tại không hỗ trợ Web Crypto để giải mã.');
+      return;
+    }
+    const raw = prompt('Dán chuỗi cấu hình đã mã hóa (bắt đầu bằng TBCFG1:...):');
+    if (!raw) return;
+    const trimmed = raw.trim();
+    if (!trimmed.startsWith('TBCFG1:')) {
+      alert('Chuỗi không đúng định dạng TBCFG1:...!');
+      return;
+    }
+    const pass = prompt('Nhập MẬT KHẨU giải mã gói cấu hình:');
+    if (!pass) return;
+
+    try {
+      const combined = base64ToBytes(trimmed.slice(7));
+      if (combined.length < 32) throw new Error('Dữ liệu mã hóa không hợp lệ.');
+      const salt = combined.slice(0, 16);
+      const iv = combined.slice(16, 28);
+      const cipherBytes = combined.slice(28);
+      const key = await deriveAesKeyFromPassword(pass, salt);
+      const plainBuf = await global.crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv },
+        key,
+        cipherBytes
+      );
+      const data = JSON.parse(new TextDecoder().decode(plainBuf));
+
+      if (data.firebaseConfig && typeof data.firebaseConfig === 'object') {
+        Store.saveFirebaseConfig(data.firebaseConfig);
+      }
+      if (data.googleSheetConfig && typeof data.googleSheetConfig === 'object') {
+        if (global.AppGSheet && global.AppGSheet.saveScopedConfig) {
+          global.AppGSheet.saveScopedConfig(data.googleSheetConfig);
+        } else {
+          Store.saveGoogleSheetConfig(data.googleSheetConfig);
+        }
+      }
+
+      loadFirebaseConfigTabUI();
+      loadGoogleSheetConfigTabUI();
+      if (confirm('✅ Giải mã & nạp cấu hình (Firebase + Google Sheet) thành công!\nTải lại trang ngay để áp dụng kết nối?')) {
+        localStorage.removeItem('thebao_prefer_offline');
+        location.reload();
+      }
+    } catch (err) {
+      alert('❌ Giải mã thất bại (sai mật khẩu hoặc chuỗi bị thiếu ký tự).');
     }
   }
 
@@ -1029,6 +1175,8 @@
     saveFirebaseConfigUI,
     saveGoogleSheetConfigUI,
     testGoogleSheetConnectionUI,
+    exportEncryptedConnectionBundle,
+    importEncryptedConnectionBundle,
     backupDataJSONL,
     restoreDataJSONL,
     triggerRestoreJSONL,

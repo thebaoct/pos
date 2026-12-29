@@ -408,6 +408,105 @@ runTest('AppGSheet.mergeLocalAndSheetOrders ưu tiên hiển thị nội bộ tr
   assert.strictEqual(merged.sheetOnly[0].MaDon, 'TB_OLD_2025');
 });
 
+
+console.log('\n=== 7. KIỂM THỬ GOOGLE SHEET V3 (CỘT 16 JSON, TÁCH SCOPE UID, HÀNG ĐỢI GỬI BÙ) ===');
+
+runTest('Cột 16 ChiTietDon_JSON giữ nguyên 15 cột A-O và khôi phục trọn vẹn giỏ hàng + mã thẻ/seri', () => {
+  const sampleOrder = {
+    id: 'TB_V3_001',
+    date: '2026-12-29',
+    time: '18:30:00',
+    phone: '0909888777',
+    customerName: 'Anh Minh',
+    subTotal: 100000,
+    surcharge: 0,
+    discount: 5000,
+    revenue: 95000,
+    creditUsed: 10000,
+    orderNetTotal: 85000,
+    total: 85000,
+    prepaid: 85000,
+    paymentMethod: 'TRANSFER',
+    selectedBank: 1,
+    isPaid: true,
+    netProfit: 7000,
+    publicNote: 'Bảo hành 24h',
+    note: 'Khách VIP',
+    items: [
+      {
+        productName: 'Garena',
+        faceValue: 50000,
+        price: 50000,
+        cost: 46500,
+        qty: 2,
+        cards: [
+          { code: 'GRN-AAA-111', seri: 'SR-001' },
+          { code: 'GRN-BBB-222', seri: 'SR-002' }
+        ]
+      }
+    ]
+  };
+  const rowWithDetail = AppGSheet.mapOrderToSheetRow(sampleOrder, true);
+  assert.strictEqual(Object.keys(rowWithDetail).length, 16);
+  assert.ok(rowWithDetail.ChiTietDon_JSON && rowWithDetail.ChiTietDon_JSON.includes('GRN-AAA-111'));
+  const restored = AppGSheet.sheetRowToStoreOrder(rowWithDetail);
+  assert.strictEqual(restored.id, 'TB_V3_001');
+  assert.strictEqual(restored.selectedBank, 1);
+  assert.strictEqual(restored.publicNote, 'Bảo hành 24h');
+  assert.strictEqual(restored.note, 'Khách VIP');
+  assert.strictEqual(restored.items.length, 1);
+  assert.strictEqual(restored.items[0].cards.length, 2);
+  assert.strictEqual(restored.items[0].cards[1].code, 'GRN-BBB-222');
+  assert.strictEqual(restored.items[0].cards[1].seri, 'SR-002');
+});
+
+runTest('Tách cấu hình Google Sheet theo từng UID tài khoản (không đẩy nhầm cửa hàng)', () => {
+  AppGSheet.setAccountScope('uid_shop_A');
+  AppGSheet.saveScopedConfig({
+    enabled: true,
+    webAppUrl: 'https://script.google.com/macros/s/SHOP_A/exec',
+    secretToken: 'TOKEN_A',
+    sheetName: 'ShopA'
+  });
+  assert.strictEqual(AppGSheet.getConfig().sheetName, 'ShopA');
+  assert.strictEqual(AppGSheet.isReady(), true);
+
+  AppGSheet.setAccountScope('uid_shop_B');
+  assert.strictEqual(AppGSheet.getConfig().enabled, false);
+  assert.strictEqual(AppGSheet.getConfig().webAppUrl, '');
+  assert.strictEqual(AppGSheet.isReady(), false);
+
+  AppGSheet.setAccountScope('uid_shop_A');
+  assert.strictEqual(AppGSheet.getConfig().webAppUrl, 'https://script.google.com/macros/s/SHOP_A/exec');
+  AppGSheet.clearPendingQueueForCurrentScope();
+  AppGSheet.setAccountScope('offline');
+});
+
+runTest('Hàng đợi batchSync gộp trùng khi sửa cùng 1 đơn liên tiếp & tôn trọng suppressSync', () => {
+  AppGSheet.setAccountScope('uid_queue_test');
+  AppGSheet.saveScopedConfig({
+    enabled: true,
+    webAppUrl: 'https://script.google.com/macros/s/QUEUE_TEST/exec',
+    secretToken: 'TOKEN_Q',
+    sheetName: 'HoaDon'
+  });
+  AppGSheet.clearPendingQueueForCurrentScope();
+
+  // Khi đang kéo từ Cloud/Sheet (suppressSync=true), không được đẩy ngược lại
+  AppGSheet.setSuppressSync(true);
+  AppStore.emit('order:saved', { id: 'TB_SUPPRESS', date: '2026-12-29', revenue: 10000 });
+  AppGSheet.setSuppressSync(false);
+  assert.strictEqual(AppGSheet.getPendingCount(), 0);
+
+  // Khi bật bình thường: 2 sự kiện trên cùng 1 đơn được gộp thành 1 op duy nhất
+  AppStore.emit('order:saved', { id: 'TB_COALESCE', date: '2026-12-29', revenue: 50000 });
+  AppStore.emit('order:saved', { id: 'TB_COALESCE', date: '2026-12-29', revenue: 75000 });
+  assert.strictEqual(AppGSheet.getPendingCount(), 1);
+
+  AppGSheet.clearPendingQueueForCurrentScope();
+  AppGSheet.setAccountScope('offline');
+});
+
 console.log(`\n=== TỔNG KẾT: ${passed} PASS / ${failed} FAIL ===`);
   if (failed > 0) process.exit(1);
 })();

@@ -22,6 +22,18 @@
     return remoteApplyDepth > 0;
   }
 
+  function setSheetSuppress(flag) {
+    if (global.AppGSheet && global.AppGSheet.setSuppressSync) {
+      global.AppGSheet.setSuppressSync(flag);
+    }
+  }
+
+  function setSheetAccountScope(uid) {
+    if (global.AppGSheet && global.AppGSheet.setAccountScope) {
+      global.AppGSheet.setAccountScope(uid || 'offline');
+    }
+  }
+
   const LOGIN_GUARD_KEY = 'thebao_login_guard_v1';
   const LAST_UID_KEY = 'thebao_last_uid_v1';
 
@@ -85,6 +97,7 @@
 
     if (typeof global.firebase === 'undefined' || !hasConfig) {
       isOfflineMode = true;
+      setSheetAccountScope('offline');
       updateCloudStatusBadge('Offline (Chưa nối Firebase)', 'offline');
       hideAuthModal();
       return false;
@@ -107,6 +120,7 @@
         currentUser = user;
         if (user) {
           isOfflineMode = false;
+          setSheetAccountScope(user.uid);
           hideAuthModal();
           updateCloudStatusBadge(`Cloud: ${user.email || user.uid.slice(0, 6)}`, 'online');
           const logoutBtn = document.getElementById('btnLogout');
@@ -119,12 +133,14 @@
 
           if (isAccountSwitched) {
             remoteApplyDepth++;
+            setSheetSuppress(true);
             try {
               await Store.resetLocalDataForAccountSwitch();
               if (global.AppPOS && global.AppPOS.startNewOrderClean) {
                 global.AppPOS.startNewOrderClean(true);
               }
             } finally {
+              setSheetSuppress(false);
               remoteApplyDepth = Math.max(0, remoteApplyDepth - 1);
             }
           }
@@ -145,6 +161,7 @@
           if (logoutBtn) logoutBtn.style.display = 'none';
           const loginBtn = document.getElementById('btnOpenLogin');
           if (loginBtn) loginBtn.style.display = 'inline-flex';
+          setSheetAccountScope('offline');
           if (localStorage.getItem('thebao_prefer_offline') === '1') {
             isOfflineMode = true;
             updateCloudStatusBadge('Chế độ Offline', 'offline');
@@ -179,6 +196,7 @@
   function enterOfflineMode() {
     isOfflineMode = true;
     localStorage.setItem('thebao_prefer_offline', '1');
+    setSheetAccountScope('offline');
     hideAuthModal();
     updateCloudStatusBadge('Chế độ Offline', 'offline');
   }
@@ -355,13 +373,19 @@
     if (!confirm('Bạn có chắc muốn đăng xuất khỏi Firebase?\n(Dữ liệu cửa hàng hiện tại trên máy sẽ được xóa sạch để tránh lẫn khi đăng nhập tài khoản khác; dữ liệu trên Cloud vẫn được giữ nguyên.)')) return;
     localStorage.removeItem('thebao_prefer_offline');
     localStorage.removeItem(LAST_UID_KEY);
+    if (global.AppGSheet && global.AppGSheet.clearPendingQueueForCurrentScope) {
+      global.AppGSheet.clearPendingQueueForCurrentScope();
+    }
     remoteApplyDepth++;
+    setSheetSuppress(true);
     try {
       await Store.resetLocalDataForAccountSwitch();
+      setSheetAccountScope('offline');
       if (auth) {
         await auth.signOut();
       }
     } finally {
+      setSheetSuppress(false);
       remoteApplyDepth = Math.max(0, remoteApplyDepth - 1);
     }
     location.reload();
@@ -529,6 +553,7 @@
     if (!isCloudReady()) return;
     const root = getUserRoot();
     remoteApplyDepth++;
+    setSheetSuppress(true);
     try {
       const [cfgSnap, catSnap, invSnap, credSnap, legacyInvSnap, legacyCredSnap] = await Promise.all([
         root.collection('Configs').doc('StoreConfig').get(),
@@ -572,6 +597,7 @@
     } catch (e) {
       console.warn('Lỗi tải cấu hình Cloud:', e);
     } finally {
+      setSheetSuppress(false);
       remoteApplyDepth = Math.max(0, remoteApplyDepth - 1);
     }
   }
@@ -584,6 +610,7 @@
     const root = getUserRoot();
     if (!silent && global.AppUI) global.AppUI.openProgress('Đang tải dữ liệu từ Cloud...', 15);
     remoteApplyDepth++;
+    setSheetSuppress(true);
     try {
       await loadConfigsFromCloud();
       if (!silent && global.AppUI) global.AppUI.updateProgress(40, 'Đang tải Khách hàng & Sổ nợ...');
@@ -614,6 +641,7 @@
       console.error('Lỗi loadAllDataFromCloud:', err);
       if (!silent) alert('Lỗi tải dữ liệu từ Cloud: ' + err.message);
     } finally {
+      setSheetSuppress(false);
       remoteApplyDepth = Math.max(0, remoteApplyDepth - 1);
     }
   }

@@ -1,12 +1,17 @@
 /**
- * gsheet-sync.js - Đồng bộ đơn hàng song song lên Google Sheet (chia mỗi năm 1 trang tính: HoaDon_2026, HoaDon_2027...)
- * và cung cấp API truy vấn trực tiếp Google Sheet cho Bot BÁO MINI (ưu tiên dữ liệu nội bộ trước khi trùng MaDon).
+ * gsheet-sync.js (v3) - Đồng bộ song song đầy đủ như Firebase lên Google Sheet qua Apps Script:
+ * - Tách cấu hình Google Sheet theo từng tài khoản (uid) để không đẩy nhầm Sheet giữa các cửa hàng.
+ * - Bắt trọn mọi sự kiện AppStore (Đơn hàng 15 cột + cột 16 ChiTietDon_JSON, Cấu hình, Sản phẩm, Kho thẻ, Khách hàng, Công nợ, Ví).
+ * - Gom gói thông minh (Debounce 1.8 giây) thành 1 request batchSync duy nhất chống nghẽn LockService.
+ * - Hàng đợi gửi bù bền vững khi rớt mạng (Retry Queue) + đèn trạng thái trực tiếp trên thanh Topbar.
+ * - Đồng bộ toàn bộ lên Sheet & Khôi phục toàn bộ cửa hàng từ Sheet (chạy độc lập kể cả khi Firebase chết).
  */
 (function (global) {
   'use strict';
 
   const Store = global.AppStore;
   const C = global.AppCalc;
+  const Schema = global.AppSchema;
 
   const SHEET_HEADERS = [
     'MaDon', 'Ngay', 'Gio', 'SDT', 'KhachHang',
@@ -14,13 +19,148 @@
     'TraTruoc', 'PhuongThuc', 'DaThanhToan', 'LaiRong', 'GhiChu'
   ];
 
+  const SCOPED_CONFIGS_KEY = 'thebao_gsheet_configs_by_uid_v1';
+  const RETRY_QUEUE_PREFIX = 'thebao_gsheet_retry_queue_v1_';
+  const DEBOUNCE_MS = 1800;
+
+  let currentAccountScope = 'offline';
+  let suppressDepth = 0;
+  let debounceTimer = null;
+  let isFlushing = false;
+  let retryQueue = []; // [{ key, op }]
+  let memoryScopedConfigs = {};
+
+  function isSuppressed() {
+    return suppressDepth > 0;
+  }
+
+  function setSuppressSync(flag) {
+    if (flag) suppressDepth++;
+    else suppressDepth = Math.max(0, suppressDepth - 1);
+  }
+
+  function readScopedConfigMap() {
+    try {
+      if (typeof global.localStorage !== 'undefined') {
+        const raw = global.localStorage.getItem(SCOPED_CONFIGS_KEY);
+        if (raw) {
+          memoryScopedConfigs = JSON.parse(raw) || {};
+          return memoryScopedConfigs;
+        }
+      }
+    } catch (e) {}
+    return memoryScopedConfigs;
+  }
+
+  function writeScopedConfigMap(map) {
+    memoryScopedConfigs = Object.assign({}, map || {});
+    try {
+      if (typeof global.localStorage !== 'undefined') {
+        global.localStorage.setItem(SCOPED_CONFIGS_KEY, JSON.stringify(memoryScopedConfigs));
+      }
+    } catch (e) {}
+  }
+
+  function getQueueStorageKey(scope) {
+    return RETRY_QUEUE_PREFIX + String(scope || currentAccountScope || 'offline');
+  }
+
+  function loadRetryQueue(scope) {
+    try {
+      if (typeof global.localStorage === 'undefined') return [];
+      const raw = global.localStorage.getItem(getQueueStorageKey(scope));
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function persistRetryQueue() {
+    try {
+      if (typeof global.localStorage !== 'undefined') {
+        global.localStorage.setItem(getQueueStorageKey(currentAccountScope), JSON.stringify(retryQueue));
+      }
+    } catch (e) {}
+  }
+
   function getConfig() {
-    return (Store && Store.getGoogleSheetConfig && Store.getGoogleSheetConfig()) || {
-      enabled: false,
-      webAppUrl: '',
-      secretToken: '',
-      sheetName: 'HoaDon'
-    };
+    const map = readScopedConfigMap();
+    if (map[currentAccountScope]) {
+      return Object.assign({ enabled: false, webAppUrl: '', secretToken: '', sheetName: 'HoaDon' }, map[currentAccountScope]);
+    }
+    // Fallback sang cấu hình mặc định trong Store CHỈ khi ở chế độ offline hoặc lần đầu nâng cấp từ bản cũ cùng tài khoản
+    if (currentAccountScope === 'offline' && Store && Store.getGoogleSheetConfig) {
+      return Store.getGoogleSheetConfig();
+    }
+    return { enabled: false, webAppUrl: '', secretToken: '', sheetName: 'HoaDon' };
+  }
+
+  function saveScopedConfig(cfg) {
+    const clean = Object.assign({ enabled: false, webAppUrl: '', secretToken: '', sheetName: 'HoaDon' }, cfg || {});
+    const map = readScopedConfigMap();
+    map[currentAccountScope] = clean;
+    writeScopedConfigMap(map);
+    if (Store && Store.saveGoogleSheetConfig) {
+      Store.saveGoogleSheetConfig(clean);
+    }
+    updateTopbarStatus();
+    if (clean.enabled && retryQueue.length > 0) {
+      scheduleFlush(300);
+    }
+    return clean;
+  }
+
+  /**
+   * Chuyển phạm vi tài khoản (uid Firebase hoặc 'offline'):
+   * - Đảm bảo mỗi cửa hàng/uid có bộ cấu hình Google Sheet & hàng đợi gửi bù riêng biệt,
+   *   không bao giờ đẩy nhầm đơn của cửa hàng B sang Sheet của cửa hàng A!
+   */
+  function setAccountScope(uid) {
+    const nextScope = String(uid || 'offline').trim() || 'offline';
+    const prevScope = currentAccountScope;
+
+    // Di chuyển 1 lần cấu hình cũ (nếu bản trước chưa gắn uid) vào tài khoản đầu tiên đang dùng
+    if (nextScope !== 'offline') {
+      const map = readScopedConfigMap();
+      if (!map[nextScope] && Object.keys(map).length === 0 && Store && Store.getGoogleSheetConfig) {
+        const legacy = Store.getGoogleSheetConfig();
+        const lastUid = typeof global.localStorage !== 'undefined' ? global.localStorage.getItem('thebao_last_uid_v1') : null;
+        if (legacy && legacy.webAppUrl && (!lastUid || lastUid === nextScope)) {
+          map[nextScope] = legacy;
+          writeScopedConfigMap(map);
+        }
+      }
+    }
+
+    currentAccountScope = nextScope;
+    if (debounceTimer) {
+      clearTimeout(debounceTimer);
+      debounceTimer = null;
+    }
+
+    // Nạp đúng hàng đợi retry & cấu hình của tài khoản mới
+    retryQueue = loadRetryQueue(nextScope);
+    const activeCfg = getConfig();
+    if (Store && Store.saveGoogleSheetConfig) {
+      Store.saveGoogleSheetConfig(activeCfg);
+    }
+    updateTopbarStatus();
+
+    if (prevScope !== nextScope && activeCfg.enabled && retryQueue.length > 0) {
+      scheduleFlush(1000);
+    }
+    return activeCfg;
+  }
+
+  function clearPendingQueueForCurrentScope() {
+    if (debounceTimer) {
+      clearTimeout(debounceTimer);
+      debounceTimer = null;
+    }
+    retryQueue = [];
+    persistRetryQueue();
+    updateTopbarStatus();
   }
 
   function isReady() {
@@ -44,9 +184,9 @@
   }
 
   /**
-   * Chuẩn hóa 1 đơn hàng sang đúng 15 cột của Google Sheet.
+   * Chuẩn hóa 1 đơn hàng sang đúng 15 cột báo cáo gốc + cột 16 ChiTietDon_JSON.
    */
-  function mapOrderToSheetRow(order) {
+  function mapOrderToSheetRow(order, includeDetailJson) {
     const o = order || {};
     const pubNote = String(o.publicNote || '').trim();
     const intNote = String(o.note || '').trim();
@@ -60,7 +200,7 @@
     const revenue = C.toNonNegativeNumber(o.revenue !== undefined ? o.revenue : o.total);
     const orderNetTotal = C.toNonNegativeNumber(o.orderNetTotal !== undefined ? o.orderNetTotal : o.total);
 
-    return {
+    const row = {
       MaDon: String(o.id || '').trim(),
       Ngay: String(o.date || '').trim(),
       Gio: String(o.time || '').trim(),
@@ -77,13 +217,51 @@
       LaiRong: Number(o.netProfit || 0),
       GhiChu: mergedNote
     };
+
+    if (includeDetailJson) {
+      row.ChiTietDon_JSON = JSON.stringify({
+        items: Array.isArray(o.items) ? o.items : [],
+        subTotal: C.toNonNegativeNumber(o.subTotal !== undefined ? o.subTotal : revenue),
+        selectedBank: Number(o.selectedBank) || 1,
+        publicNote: pubNote,
+        internalNote: intNote,
+        createdAt: o.createdAt || ''
+      });
+    }
+    return row;
   }
 
-  /**
-   * Gộp kết quả truy vấn nội bộ và Google Sheet:
-   * - Luôn ưu tiên bản ghi NỘI BỘ lên trước (nhanh & đầy đủ chi tiết mã thẻ/hành động).
-   * - Tự loại bỏ các đơn trên Sheet bị trùng MaDon với nội bộ.
-   */
+  function sheetRowToStoreOrder(r) {
+    let detail = {};
+    if (r && r.ChiTietDon_JSON) {
+      try { detail = JSON.parse(r.ChiTietDon_JSON); } catch (e) {}
+    }
+    const raw = {
+      id: r.MaDon,
+      date: r.Ngay,
+      time: r.Gio || '00:00:00',
+      phone: r.SDT,
+      customerName: r.KhachHang || 'Khách lẻ',
+      items: Array.isArray(detail.items) ? detail.items : [],
+      subTotal: detail.subTotal !== undefined ? detail.subTotal : Number(r.DoanhThu) || 0,
+      revenue: Number(r.DoanhThu) || 0,
+      surcharge: Number(r.PhuThu) || 0,
+      discount: Number(r.GiamGia) || 0,
+      creditUsed: Number(r.DungVi) || 0,
+      orderNetTotal: Number(r.ThucThuDon) || 0,
+      total: Number(r.ThucThuDon) || 0,
+      prepaid: Number(r.TraTruoc) || 0,
+      paymentMethod: r.PhuongThuc || 'CASH',
+      selectedBank: Number(detail.selectedBank) || 1,
+      isPaid: Boolean(r.DaThanhToan),
+      netProfit: Number(r.LaiRong) || 0,
+      publicNote: detail.publicNote !== undefined ? detail.publicNote : '',
+      note: detail.internalNote !== undefined ? detail.internalNote : (r.GhiChu || ''),
+      createdAt: detail.createdAt || ''
+    };
+    return Schema ? Schema.normalizeOrder(raw) : raw;
+  }
+
   function mergeLocalAndSheetOrders(localOrders, sheetRows) {
     const localList = Array.isArray(localOrders) ? localOrders : [];
     const sheetList = Array.isArray(sheetRows) ? sheetRows : [];
@@ -95,6 +273,101 @@
       return true;
     });
     return { localList, sheetOnly };
+  }
+
+  // ==================== ĐÈN TRẠNG THÁI TOPBAR ====================
+  function updateTopbarStatus(customState) {
+    if (typeof document === 'undefined') return;
+    const el = document.getElementById('gsheetStatusBadge');
+    if (!el) return;
+    const cfg = getConfig();
+    if (!cfg.webAppUrl) {
+      el.style.display = 'none';
+      return;
+    }
+    el.style.display = 'inline-flex';
+
+    if (!cfg.enabled) {
+      el.textContent = 'Sheet: Đang tắt';
+      el.className = 'cloud-badge offline';
+      return;
+    }
+    if (customState === 'syncing' || isFlushing) {
+      el.textContent = `Sheet: Đang gửi (${retryQueue.length})...`;
+      el.className = 'cloud-badge warn';
+      return;
+    }
+    if (retryQueue.length > 0) {
+      el.textContent = `Sheet: ${retryQueue.length} mục chờ gửi`;
+      el.className = 'cloud-badge warn';
+      return;
+    }
+    el.textContent = 'Sheet: OK';
+    el.className = 'cloud-badge online';
+  }
+
+  // ==================== GOM GÓI (DEBOUNCE) & HÀNG ĐỢI GỬI BÙ ====================
+  function enqueueOp(dedupeKey, opPayload) {
+    if (!isReady() || isSuppressed()) return;
+    const idx = retryQueue.findIndex(item => item.key === dedupeKey);
+    if (idx !== -1) {
+      retryQueue[idx] = { key: dedupeKey, op: opPayload };
+    } else {
+      retryQueue.push({ key: dedupeKey, op: opPayload });
+    }
+    persistRetryQueue();
+    updateTopbarStatus();
+    scheduleFlush(DEBOUNCE_MS);
+  }
+
+  function scheduleFlush(delayMs) {
+    if (debounceTimer) clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(() => {
+      debounceTimer = null;
+      flushPendingQueue(true);
+    }, delayMs);
+  }
+
+  async function flushPendingQueue(silent) {
+    if (!isReady() || retryQueue.length === 0 || isFlushing) {
+      updateTopbarStatus();
+      return { ok: true, sent: 0 };
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      updateTopbarStatus();
+      if (!silent) alert('Máy đang mất kết nối mạng. Hàng đợi sẽ tự gửi bù ngay khi có mạng lại.');
+      return { ok: false, sent: 0 };
+    }
+
+    isFlushing = true;
+    updateTopbarStatus('syncing');
+
+    const snapshot = retryQueue.slice(0, 40);
+    try {
+      await postToAppsScript({
+        action: 'batchSync',
+        ops: snapshot.map(x => x.op)
+      });
+      // Xóa đúng các mục vừa gửi thành công khỏi đầu hàng đợi (giữ lại các mục mới phát sinh trong lúc đang gửi)
+      const sentRefs = new Set(snapshot);
+      retryQueue = retryQueue.filter(item => !sentRefs.has(item));
+      persistRetryQueue();
+      isFlushing = false;
+      updateTopbarStatus();
+
+      if (retryQueue.length > 0) {
+        scheduleFlush(600);
+      } else if (!silent && global.AppPOS && global.AppPOS.showToast) {
+        global.AppPOS.showToast(`✅ Đã gửi bù ${snapshot.length} thay đổi lên Google Sheet!`);
+      }
+      return { ok: true, sent: snapshot.length };
+    } catch (err) {
+      console.warn('[GoogleSheet Queue] Gửi bù tạm thất bại, giữ lại trong hàng đợi:', err);
+      isFlushing = false;
+      updateTopbarStatus();
+      if (!silent) alert('Chưa gửi bù được lên Google Sheet: ' + err.message);
+      return { ok: false, sent: 0, error: err.message };
+    }
   }
 
   async function postToAppsScript(payload, overrideCfg) {
@@ -132,8 +405,7 @@
   }
 
   async function testGoogleSheetConnection(overrideCfg) {
-    const cfg = overrideCfg || getConfig();
-    return postToAppsScript({ action: 'ping' }, cfg);
+    return postToAppsScript({ action: 'ping' }, overrideCfg || getConfig());
   }
 
   async function queryOrdersFromSheet(queryType, queryText, extraOpts) {
@@ -152,33 +424,7 @@
     });
   }
 
-  async function syncSingleOrder(order) {
-    if (!isReady() || !order || !order.id) return null;
-    try {
-      return await postToAppsScript({
-        action: 'upsert',
-        row: mapOrderToSheetRow(order)
-      });
-    } catch (err) {
-      console.warn('[GoogleSheet Sync] Lỗi đồng bộ đơn', order.id, err);
-      return null;
-    }
-  }
-
-  async function deleteSingleOrder(orderId, orderDate) {
-    if (!isReady() || !orderId) return null;
-    try {
-      return await postToAppsScript({
-        action: 'delete',
-        MaDon: String(orderId).trim(),
-        Ngay: String(orderDate || '').trim()
-      });
-    } catch (err) {
-      console.warn('[GoogleSheet Sync] Lỗi xóa đơn trên Sheet', orderId, err);
-      return null;
-    }
-  }
-
+  // ==================== ĐỒNG BỘ TOÀN BỘ LÊN SHEET & KHÔI PHỤC TỪ SHEET ====================
   async function syncAllOrdersToGoogleSheet() {
     const cfg = getConfig();
     if (!cfg.webAppUrl || !cfg.secretToken) {
@@ -186,75 +432,236 @@
       return;
     }
 
+    const ops = [];
+    ops.push({ op: 'config_upsert', key: 'StoreConfig', value: Store.getStoreConfig() });
+    ops.push({ op: 'config_upsert', key: 'ProductCatalog', value: Store.getCatalog() });
+
+    const inv = Store.getInventory();
+    for (const [skuKey, cards] of Object.entries(inv)) {
+      if (Array.isArray(cards) && cards.length > 0) {
+        ops.push({ op: 'inventory_upsert', skuKey, cards });
+      }
+    }
+
+    for (const c of Object.values(Store.getCustomers())) {
+      ops.push({ op: 'customer_upsert', customer: c });
+    }
+
+    for (const d of Store.getDebts()) {
+      ops.push({ op: 'debt_upsert', debt: d });
+    }
+
+    for (const [phone, balance] of Object.entries(Store.getCustomerCredits())) {
+      if (balance > 0) {
+        ops.push({ op: 'credit_upsert', phone, balance });
+      }
+    }
+
     const allOrders = Store.getAllHistory()
       .slice()
       .sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
+    for (const o of allOrders) {
+      ops.push({ op: 'order_upsert', row: mapOrderToSheetRow(o, true) });
+    }
 
-    if (allOrders.length === 0) {
-      alert('Chưa có đơn hàng nào trên máy để đồng bộ lên Google Sheet.');
+    if (!confirm(`Đồng bộ TOÀN BỘ dữ liệu (${allOrders.length} đơn hàng + Cấu hình + Sản phẩm + Kho thẻ + Khách hàng + Công nợ + Ví) lên Google Sheet?`)) {
       return;
     }
 
-    if (!confirm(`Đồng bộ toàn bộ ${allOrders.length} đơn hàng hiện có lên Google Sheet (tự chia theo từng năm ${cfg.sheetName || 'HoaDon'}_YYYY)?`)) {
-      return;
-    }
-
-    if (global.AppUI) global.AppUI.openProgress(`Đang đồng bộ ${allOrders.length} đơn lên Google Sheet...`, 5);
-
-    const batchSize = 50;
-    let totalInserted = 0;
-    let totalUpdated = 0;
+    if (global.AppUI) global.AppUI.openProgress(`Đang đồng bộ ${ops.length} mục lên Google Sheet...`, 5);
+    const batchSize = 40;
     const touchedSet = new Set();
 
     try {
-      for (let i = 0; i < allOrders.length; i += batchSize) {
-        const slice = allOrders.slice(i, i + batchSize).map(mapOrderToSheetRow);
-        const res = await postToAppsScript({ action: 'batchUpsert', rows: slice }, cfg);
-        totalInserted += Number(res.inserted || 0);
-        totalUpdated += Number(res.updated || 0);
+      for (let i = 0; i < ops.length; i += batchSize) {
+        const slice = ops.slice(i, i + batchSize);
+        const res = await postToAppsScript({ action: 'batchSync', ops: slice }, cfg);
         if (Array.isArray(res.sheets)) res.sheets.forEach(s => touchedSet.add(s));
-        const done = Math.min(i + slice.length, allOrders.length);
-        const pct = Math.round((done / allOrders.length) * 100);
+        const done = Math.min(i + slice.length, ops.length);
+        const pct = Math.round((done / ops.length) * 100);
         if (global.AppUI) {
-          global.AppUI.updateProgress(pct, `Đã gửi ${done}/${allOrders.length} đơn (Thêm mới: ${totalInserted}, Cập nhật: ${totalUpdated})...`);
+          global.AppUI.updateProgress(pct, `Đã gửi ${done}/${ops.length} mục lên Google Sheet...`);
         }
       }
-      const sheetsTxt = touchedSet.size > 0 ? ` [${Array.from(touchedSet).join(', ')}]` : '';
+      clearPendingQueueForCurrentScope();
       if (global.AppUI) {
-        global.AppUI.updateProgress(100, `✅ Hoàn tất đồng bộ Google Sheet${sheetsTxt}! Thêm mới: ${totalInserted}, Cập nhật: ${totalUpdated}.`);
+        global.AppUI.updateProgress(100, `✅ Hoàn tất đồng bộ toàn bộ lên Google Sheet [${Array.from(touchedSet).join(', ')}]!`);
       }
     } catch (err) {
-      alert('Lỗi đồng bộ Google Sheet: ' + err.message);
+      alert('Lỗi đồng bộ toàn bộ lên Google Sheet: ' + err.message);
     }
   }
 
+  async function restoreAllDataFromGoogleSheet() {
+    const cfg = getConfig();
+    if (!cfg.webAppUrl || !cfg.secretToken) {
+      alert('Vui lòng nhập Web App URL và Mã bí mật Google Sheet rồi bấm Lưu cấu hình trước.');
+      return;
+    }
+    if (!confirm('Khôi phục TOÀN BỘ dữ liệu cửa hàng (Cấu hình, Sản phẩm, Kho thẻ, Khách hàng, Sổ nợ, Ví và Đơn hàng) từ Google Sheet về máy?\n(Dữ liệu mới sẽ được gộp/nạp về máy để chạy ngay kể cả khi không có Firebase.)')) {
+      return;
+    }
+
+    if (global.AppUI) global.AppUI.openProgress('Đang tải toàn bộ dữ liệu từ Google Sheet...', 20);
+    setSuppressSync(true);
+    try {
+      const res = await postToAppsScript({ action: 'fullRestore', orderLimit: 500 }, cfg);
+      if (global.AppUI) global.AppUI.updateProgress(65, 'Đang nạp cấu hình, khách hàng, sổ nợ và đơn hàng vào máy...');
+
+      if (res.storeConfig) Store.saveStoreConfig(res.storeConfig);
+      if (Array.isArray(res.productCatalog) && res.productCatalog.length > 0) Store.saveCatalog(res.productCatalog);
+      if (res.inventory && typeof res.inventory === 'object' && Object.keys(res.inventory).length > 0) {
+        Store.replaceInventory(res.inventory);
+      }
+      if (Array.isArray(res.customers) && res.customers.length > 0) Store.mergeCustomers(res.customers);
+      if (Array.isArray(res.debts) && res.debts.length > 0) Store.mergeDebts(res.debts);
+      if (res.credits && typeof res.credits === 'object') Store.replaceCustomerCredits(res.credits);
+      if (Array.isArray(res.creditLogs) && Store.replaceCreditLogs) Store.replaceCreditLogs(res.creditLogs);
+
+      const restoredOrders = Array.isArray(res.orders) ? res.orders.map(sheetRowToStoreOrder).filter(Boolean) : [];
+      if (restoredOrders.length > 0) Store.mergeOrders(restoredOrders);
+      Store.syncDebtStatusToHistory(false);
+
+      if (global.AppUI && global.AppUI.refreshAllViews) global.AppUI.refreshAllViews();
+      if (global.AppUI) {
+        global.AppUI.updateProgress(
+          100,
+          `✅ Khôi phục thành công từ Google Sheet! (${restoredOrders.length} đơn, ${(res.customers || []).length} khách, ${(res.debts || []).length} công nợ).`
+        );
+      }
+    } catch (err) {
+      alert('Lỗi khôi phục từ Google Sheet: ' + err.message);
+    } finally {
+      setSuppressSync(false);
+    }
+  }
+
+  // ==================== BẮT TRỌN SỰ KIỆN TỪ APPSTORE ====================
   function bindStoreEvents() {
     if (!Store || !Store.on) return;
+
     Store.on('order:saved', (order) => {
-      if (!isReady()) return;
-      syncSingleOrder(order);
+      if (!order || !order.id) return;
+      enqueueOp(`order:${order.id}`, { op: 'order_upsert', row: mapOrderToSheetRow(order, true) });
     });
+
     Store.on('order:deleted', ({ id, date }) => {
-      if (!isReady()) return;
-      deleteSingleOrder(id, date);
+      if (!id) return;
+      enqueueOp(`order:${id}`, { op: 'order_delete', MaDon: String(id).trim(), Ngay: String(date || '').trim() });
+    });
+
+    Store.on('storeConfig:saved', (cfg) => {
+      enqueueOp('config:StoreConfig', { op: 'config_upsert', key: 'StoreConfig', value: cfg });
+    });
+
+    Store.on('catalog:saved', (catalog) => {
+      enqueueOp('config:ProductCatalog', { op: 'config_upsert', key: 'ProductCatalog', value: catalog });
+    });
+
+    Store.on('inventory:updated', ({ skuKey, list }) => {
+      if (!skuKey) return;
+      enqueueOp(`inv:${skuKey}`, { op: 'inventory_upsert', skuKey, cards: Array.isArray(list) ? list : [] });
+    });
+
+    Store.on('customer:saved', (customer) => {
+      if (!customer || !customer.phone) return;
+      enqueueOp(`cust:${customer.phone}`, { op: 'customer_upsert', customer });
+    });
+
+    Store.on('customers:bulkSaved', (list) => {
+      if (!Array.isArray(list)) return;
+      for (const c of list) {
+        if (c && c.phone) enqueueOp(`cust:${c.phone}`, { op: 'customer_upsert', customer: c });
+      }
+    });
+
+    Store.on('customer:migrated', ({ oldPhone, newPhone, customer }) => {
+      if (oldPhone) enqueueOp(`cust:${oldPhone}`, { op: 'customer_delete', phone: oldPhone });
+      if (customer && newPhone) enqueueOp(`cust:${newPhone}`, { op: 'customer_upsert', customer });
+      if (oldPhone) enqueueOp(`cred:${oldPhone}`, { op: 'credit_upsert', phone: oldPhone, balance: 0 });
+      if (newPhone) {
+        const bal = Store.getCustomerCredit(newPhone);
+        enqueueOp(`cred:${newPhone}`, { op: 'credit_upsert', phone: newPhone, balance: bal });
+      }
+    });
+
+    Store.on('customer:deleted', ({ phone, deletedOrderMeta, deletedDebtIds }) => {
+      if (phone) {
+        enqueueOp(`cust:${phone}`, { op: 'customer_delete', phone });
+        enqueueOp(`cred:${phone}`, { op: 'credit_upsert', phone, balance: 0 });
+      }
+      for (const o of (deletedOrderMeta || [])) {
+        enqueueOp(`order:${o.id}`, { op: 'order_delete', MaDon: o.id, Ngay: o.date || '' });
+      }
+      for (const did of (deletedDebtIds || [])) {
+        enqueueOp(`debt:${did}`, { op: 'debt_delete', id: did });
+      }
+    });
+
+    Store.on('debt:saved', (debt) => {
+      if (!debt || !debt.id) return;
+      enqueueOp(`debt:${debt.id}`, { op: 'debt_upsert', debt });
+    });
+
+    Store.on('debt:deleted', (debt) => {
+      if (!debt || !debt.id) return;
+      enqueueOp(`debt:${debt.id}`, { op: 'debt_delete', id: debt.id });
+    });
+
+    Store.on('credit:updated', ({ phone, balance, log }) => {
+      if (!phone) return;
+      enqueueOp(`cred:${phone}`, { op: 'credit_upsert', phone, balance: Number(balance) || 0, log: log || null });
     });
   }
 
+  function initAutoRetryListeners() {
+    retryQueue = loadRetryQueue(currentAccountScope);
+    if (typeof global.addEventListener === 'function') {
+      global.addEventListener('online', () => {
+        if (isReady() && retryQueue.length > 0) flushPendingQueue(true);
+      });
+    }
+    if (typeof setInterval === 'function' && typeof window !== 'undefined') {
+      setInterval(() => {
+        if (isReady() && retryQueue.length > 0 && !isFlushing) {
+          flushPendingQueue(true);
+        }
+      }, 30000);
+    }
+    if (typeof document !== 'undefined') {
+      document.addEventListener('DOMContentLoaded', () => {
+        setTimeout(() => {
+          updateTopbarStatus();
+          if (isReady() && retryQueue.length > 0) scheduleFlush(2000);
+        }, 600);
+      });
+    }
+  }
+
   bindStoreEvents();
+  initAutoRetryListeners();
 
   const AppGSheet = {
     SHEET_HEADERS,
     getConfig,
+    saveScopedConfig,
+    setAccountScope,
+    getAccountScope: () => currentAccountScope,
+    clearPendingQueueForCurrentScope,
+    setSuppressSync,
+    getPendingCount: () => retryQueue.length,
     isReady,
     canQuerySheet,
     resolveYearSheetName,
     mapOrderToSheetRow,
+    sheetRowToStoreOrder,
     mergeLocalAndSheetOrders,
+    updateTopbarStatus,
+    flushPendingQueue,
     testGoogleSheetConnection,
     queryOrdersFromSheet,
-    syncSingleOrder,
-    deleteSingleOrder,
-    syncAllOrdersToGoogleSheet
+    syncAllOrdersToGoogleSheet,
+    restoreAllDataFromGoogleSheet
   };
 
   if (typeof module !== 'undefined' && module.exports) {

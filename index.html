@@ -39,6 +39,7 @@
     <div class="topbar-brand">
       <span>🧾 POS BÁN HÀNG NỘI BỘ</span>
       <span id="cloudStatusBadge" class="cloud-badge offline">Đang khởi tạo...</span>
+      <span id="gsheetStatusBadge" class="cloud-badge offline" style="display:none;cursor:pointer;" onclick="flushGoogleSheetQueueUI()" title="Trạng thái đồng bộ Google Sheet (bấm để gửi bù ngay)">Sheet: Tắt</span>
     </div>
     <div class="topbar-actions">
       <button class="btn btn-sm btn-outline" onclick="openHistoryModal()">🕒 Lịch sử</button>
@@ -619,26 +620,35 @@
               <div class="field"><label>messagingSenderId</label><input type="text" id="fbMessagingSenderId"></div>
               <div class="field"><label>appId</label><input type="text" id="fbAppId"></div>
             </div>
-            <button class="btn btn-sm btn-dark" onclick="saveFirebaseConfigUI()">💾 Lưu cấu hình Firebase</button>
+            <div class="btn-row">
+              <button class="btn btn-sm btn-dark" onclick="saveFirebaseConfigUI()">💾 Lưu cấu hình Firebase</button>
+              <button class="btn btn-sm btn-info" onclick="exportEncryptedConnectionBundle()">🔐 Xuất gói cấu hình mã hóa (FB + Sheet)</button>
+              <button class="btn btn-sm btn-warn" onclick="importEncryptedConnectionBundle()">🔓 Nhập gói cấu hình mã hóa</button>
+            </div>
           </div>
 
           <div class="data-section-card">
-            <h4>📊 Cấu hình Google Sheet (Apps Script — Lưu song song với Firebase)</h4>
-            <div style="margin-bottom:8px;">
+            <h4>📊 Cấu hình Google Sheet (Apps Script — Đồng bộ toàn diện & Dự phòng Firebase)</h4>
+            <div style="margin-bottom:6px;">
               <label style="display:inline-flex;align-items:center;gap:6px;font-weight:600;font-size:12.5px;cursor:pointer;">
-                <input type="checkbox" id="gsEnabled"> Tự động lưu song song đơn mới / sửa / xóa lên Google Sheet
+                <input type="checkbox" id="gsEnabled"> Tự động đồng bộ song song (Đơn hàng, Khách, Sổ nợ, Ví, Kho thẻ, Cấu hình) lên Google Sheet
               </label>
             </div>
+            <div id="gsScopeInfo" style="font-size:11.5px;color:#64748b;margin-bottom:6px;"></div>
             <div class="form-grid-3" style="margin-bottom:8px;">
               <div class="field" style="grid-column:span 2;"><label>Web App URL (Apps Script .../exec)</label><input type="text" id="gsWebAppUrl" placeholder="https://script.google.com/macros/s/.../exec"></div>
-              <div class="field"><label>Tên Sheet (mặc định: HoaDon)</label><input type="text" id="gsSheetName" placeholder="HoaDon"></div>
+              <div class="field"><label>Tiền tố Sheet Hóa đơn (VD: HoaDon → HoaDon_2026)</label><input type="text" id="gsSheetName" placeholder="HoaDon"></div>
               <div class="field" style="grid-column:span 3;"><label>Mã bí mật (Secret Token — khớp với SECRET_TOKEN trong Code.gs)</label><input type="password" id="gsSecretToken" placeholder="Nhập mã bí mật riêng của bạn..."></div>
             </div>
             <div id="gsStatusMsg" style="font-size:12.5px;margin-bottom:8px;font-weight:600;"></div>
-            <div class="btn-row">
+            <div class="btn-row" style="margin-bottom:8px;">
               <button class="btn btn-sm btn-dark" onclick="saveGoogleSheetConfigUI()">💾 Lưu cấu hình Google Sheet</button>
               <button class="btn btn-sm btn-info" onclick="testGoogleSheetConnectionUI()">🧪 Kiểm tra kết nối</button>
-              <button class="btn btn-sm btn-success" onclick="syncAllOrdersToGoogleSheet()">⬆ Đồng bộ toàn bộ đơn lên Sheet</button>
+              <button class="btn btn-sm btn-success" onclick="syncAllOrdersToGoogleSheet()">⬆ Đồng bộ Toàn bộ lên Sheet</button>
+              <button class="btn btn-sm btn-warn" onclick="restoreAllDataFromGoogleSheet()">⬇ Khôi phục Toàn bộ từ Sheet</button>
+            </div>
+            <div style="font-size:11.5px;color:#475569;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:7px 9px;line-height:1.45;">
+              🛡️ <b>Lưu ý bảo mật:</b> File Google Sheet có chứa tab <code>POS_KhoThe</code> (mã thẻ chưa bán) nên hãy giữ quyền <b>Riêng tư (Chỉ mình tôi)</b> và đặt <code>SECRET_TOKEN</code> dài, khó đoán. Cấu hình Sheet được tách riêng theo từng tài khoản Firebase để tránh đẩy nhầm cửa hàng.
             </div>
           </div>
 

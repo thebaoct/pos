@@ -948,6 +948,11 @@
     persistKey('customerCredits');
   }
 
+  function replaceCreditLogs(logs) {
+    state.creditLogs = Array.isArray(logs) ? logs : [];
+    persistKey('creditLogs');
+  }
+
   const AppStore = {
     STORAGE_KEYS,
     state,
@@ -999,7 +1004,8 @@
     mergeDebts,
     mergeCustomers,
     replaceInventory,
-    replaceCustomerCredits
+    replaceCustomerCredits,
+    replaceCreditLogs
   };
 
   if (typeof module !== 'undefined' && module.exports) {
