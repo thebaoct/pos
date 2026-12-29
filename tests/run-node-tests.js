@@ -507,6 +507,15 @@ runTest('Hàng đợi batchSync gộp trùng khi sửa cùng 1 đơn liên tiế
   AppGSheet.setAccountScope('offline');
 });
 
+
+runTest('Phân trang fullRestore trên Code.gs & gsheet-sync.js tải đủ > 500 đơn không bị cắt trần', () => {
+  const codeGs = fs.readFileSync(path.join(__dirname, '..', 'apps-script', 'Code.gs'), 'utf8');
+  const gsyncJs = fs.readFileSync(path.join(__dirname, '..', 'js', 'gsheet-sync.js'), 'utf8');
+  assert.ok(!codeGs.includes('Math.min(2000, Math.max(50, Number(payload.orderLimit) || 500))'), 'Code.gs vẫn còn trần cứng 500/2000');
+  assert.ok(codeGs.includes('hasMoreOrders') && codeGs.includes('nextOffset') && codeGs.includes('orderOffset'), 'Code.gs thiếu biến phân trang');
+  assert.ok(gsyncJs.includes('while (hasMore)') && gsyncJs.includes('orderOffset: offset'), 'gsheet-sync.js thiếu vòng lặp phân trang');
+});
+
 console.log(`\n=== TỔNG KẾT: ${passed} PASS / ${failed} FAIL ===`);
   if (failed > 0) process.exit(1);
 })();

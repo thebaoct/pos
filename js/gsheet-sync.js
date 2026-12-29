@@ -502,31 +502,73 @@
       return;
     }
 
-    if (global.AppUI) global.AppUI.openProgress('Đang tải toàn bộ dữ liệu từ Google Sheet...', 20);
+    if (global.AppUI) global.AppUI.openProgress('Đang tải Cấu hình, Danh bạ, Kho thẻ & đợt đơn đầu tiên từ Google Sheet...', 10);
     setSuppressSync(true);
     try {
-      const res = await postToAppsScript({ action: 'fullRestore', orderLimit: 500 }, cfg);
-      if (global.AppUI) global.AppUI.updateProgress(65, 'Đang nạp cấu hình, khách hàng, sổ nợ và đơn hàng vào máy...');
+      const PAGE_SIZE = 400;
+      let offset = 0;
+      let hasMore = true;
+      let totalOrders = 0;
+      let totalCustomers = 0;
+      let totalDebts = 0;
+      let yearSheets = [];
+      const allRestoredOrders = [];
 
-      if (res.storeConfig) Store.saveStoreConfig(res.storeConfig);
-      if (Array.isArray(res.productCatalog) && res.productCatalog.length > 0) Store.saveCatalog(res.productCatalog);
-      if (res.inventory && typeof res.inventory === 'object' && Object.keys(res.inventory).length > 0) {
-        Store.replaceInventory(res.inventory);
+      while (hasMore) {
+        const isFirstPage = offset === 0;
+        const res = await postToAppsScript({
+          action: 'fullRestore',
+          orderOffset: offset,
+          orderPageSize: PAGE_SIZE,
+          includeSystem: isFirstPage
+        }, cfg);
+
+        if (isFirstPage) {
+          if (res.storeConfig) Store.saveStoreConfig(res.storeConfig);
+          if (Array.isArray(res.productCatalog) && res.productCatalog.length > 0) Store.saveCatalog(res.productCatalog);
+          if (res.inventory && typeof res.inventory === 'object' && Object.keys(res.inventory).length > 0) {
+            Store.replaceInventory(res.inventory);
+          }
+          if (Array.isArray(res.customers) && res.customers.length > 0) Store.mergeCustomers(res.customers);
+          if (Array.isArray(res.debts) && res.debts.length > 0) Store.mergeDebts(res.debts);
+          if (res.credits && typeof res.credits === 'object') Store.replaceCustomerCredits(res.credits);
+          if (Array.isArray(res.creditLogs) && Store.replaceCreditLogs) Store.replaceCreditLogs(res.creditLogs);
+          totalCustomers = Array.isArray(res.customers) ? res.customers.length : 0;
+          totalDebts = Array.isArray(res.debts) ? res.debts.length : 0;
+          yearSheets = Array.isArray(res.yearSheets) ? res.yearSheets : [];
+        }
+
+        const batchOrders = Array.isArray(res.orders) ? res.orders.map(sheetRowToStoreOrder).filter(Boolean) : [];
+        for (let i = 0; i < batchOrders.length; i++) allRestoredOrders.push(batchOrders[i]);
+
+        totalOrders = Number(res.totalOrders) || allRestoredOrders.length;
+        const pct = totalOrders > 0
+          ? Math.min(92, Math.max(15, Math.round((allRestoredOrders.length / totalOrders) * 90)))
+          : 90;
+        if (global.AppUI) {
+          global.AppUI.updateProgress(
+            pct,
+            `Đang tải lịch sử đơn từ Google Sheet: ${allRestoredOrders.length}/${totalOrders} đơn...`
+          );
+        }
+
+        if (res.hasMoreOrders && Number(res.nextOffset) > offset) {
+          offset = Number(res.nextOffset);
+        } else {
+          hasMore = false;
+        }
       }
-      if (Array.isArray(res.customers) && res.customers.length > 0) Store.mergeCustomers(res.customers);
-      if (Array.isArray(res.debts) && res.debts.length > 0) Store.mergeDebts(res.debts);
-      if (res.credits && typeof res.credits === 'object') Store.replaceCustomerCredits(res.credits);
-      if (Array.isArray(res.creditLogs) && Store.replaceCreditLogs) Store.replaceCreditLogs(res.creditLogs);
 
-      const restoredOrders = Array.isArray(res.orders) ? res.orders.map(sheetRowToStoreOrder).filter(Boolean) : [];
-      if (restoredOrders.length > 0) Store.mergeOrders(restoredOrders);
+      if (global.AppUI) global.AppUI.updateProgress(95, `Đang nạp ${allRestoredOrders.length} đơn hàng vào bộ nhớ máy...`);
+      if (allRestoredOrders.length > 0) Store.mergeOrders(allRestoredOrders);
       Store.syncDebtStatusToHistory(false);
 
       if (global.AppUI && global.AppUI.refreshAllViews) global.AppUI.refreshAllViews();
+      const sheetsTxt = yearSheets.length ? ` [${yearSheets.join(', ')}]` : '';
       if (global.AppUI) {
         global.AppUI.updateProgress(
           100,
-          `✅ Khôi phục thành công từ Google Sheet! (${restoredOrders.length} đơn, ${(res.customers || []).length} khách, ${(res.debts || []).length} công nợ).`
+          `✅ Khôi phục TOÀN BỘ thành công từ Google Sheet${sheetsTxt}! (${allRestoredOrders.length} đơn, ${totalCustomers} khách, ${totalDebts} công nợ).`
         );
       }
     } catch (err) {
