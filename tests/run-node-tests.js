@@ -516,6 +516,62 @@ runTest('Phân trang fullRestore trên Code.gs & gsheet-sync.js tải đủ > 50
   assert.ok(gsyncJs.includes('while (hasMore)') && gsyncJs.includes('orderOffset: offset'), 'gsheet-sync.js thiếu vòng lặp phân trang');
 });
 
+
+console.log('\n=== 8. KIỂM THỬ GIỜ THỦ CÔNG, GHI CHÚ TỪNG SP, CHÂN TRANG HÓA ĐƠN, K57/K80 & ĐỒNG BỘ 50 ĐƠN ===');
+
+runTest('Ghi chú từng sản phẩm (item.note) giữ nguyên qua normalizeOrder, serializeOrderForCloud & Google Sheet cột 16', () => {
+  const order = AppSchema.normalizeOrder({
+    id: 'TB_ITEM_NOTE_01',
+    date: '2026-12-30',
+    time: '09:15:30',
+    phone: '0901234567',
+    customerName: 'Anh K',
+    paymentMethod: 'CASH',
+    isPaid: true,
+    items: [
+      {
+        productName: 'Thẻ Garena',
+        face: 50000,
+        sellingPrice: 50000,
+        costPrice: 48000,
+        qty: 1,
+        note: 'Nạp thẳng vào ID 123456',
+        cards: [{ code: 'GRN-999', seri: 'SR-999' }]
+      }
+    ]
+  });
+  assert.strictEqual(order.time, '09:15:30');
+  assert.strictEqual(order.items[0].note, 'Nạp thẳng vào ID 123456');
+
+  const cloudPayload = AppSchema.serializeOrderForCloud(order);
+  assert.strictEqual(cloudPayload.items[0].note, 'Nạp thẳng vào ID 123456');
+  assert.strictEqual(cloudPayload.cart[0].note, 'Nạp thẳng vào ID 123456');
+
+  const sheetRow = AppGSheet.mapOrderToSheetRow(order, true);
+  const restored = AppGSheet.sheetRowToStoreOrder(sheetRow);
+  assert.strictEqual(restored.time, '09:15:30');
+  assert.strictEqual(restored.items[0].note, 'Nạp thẳng vào ID 123456');
+});
+
+runTest('StoreConfig lưu & chuẩn hóa ghi chú chân trang hóa đơn (footerNote)', () => {
+  const cfg = AppSchema.normalizeStoreConfig({
+    shopName: 'SHOP TEST',
+    footerNote: 'Cảm ơn quý khách đã ủng hộ dịch vụ, mọi thắc mắc vui lòng quét mã QR trên để liên hệ CSKH'
+  });
+  assert.strictEqual(cfg.footerNote, 'Cảm ơn quý khách đã ủng hộ dịch vụ, mọi thắc mắc vui lòng quét mã QR trên để liên hệ CSKH');
+});
+
+runTest('Giao diện & CSS có đủ ô chỉnh giờ, ghi chú SP, chân trang, nút 50 đơn Sheet và nới rộng cột Thành tiền K80/K57', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'css', 'style.css'), 'utf8');
+  assert.ok(html.includes('id="inpTime"'), 'Thiếu ô nhập giờ inpTime');
+  assert.ok(html.includes('id="cfgFooterNote"') && html.includes('id="invFooterNote"'), 'Thiếu cấu hình/hiển thị chân trang hóa đơn');
+  assert.ok(html.includes('id="newItemNoteBox"') && html.includes('id="inpItemNote"'), 'Thiếu khung ghi chú sản phẩm');
+  assert.ok(html.includes('restoreRecentOrdersFromGoogleSheet(50)') && html.includes('restoreAllDataFromGoogleSheet()'), 'Thiếu nút đồng bộ 50 đơn hoặc nút toàn bộ');
+  assert.ok(css.includes('.inv-table .col-amt { width: 88px;'), 'Chưa nới rộng cột Thành tiền K80');
+  assert.ok(css.includes('.invoice-card.paper-k57 .inv-table .col-amt { width: 74px;'), 'Chưa nới rộng cột Thành tiền K57');
+});
+
 console.log(`\n=== TỔNG KẾT: ${passed} PASS / ${failed} FAIL ===`);
   if (failed > 0) process.exit(1);
 })();

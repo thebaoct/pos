@@ -299,6 +299,7 @@
     if ($('cfgHotline')) $('cfgHotline').value = cfg.hotline || '';
     if ($('cfgPaperSize')) $('cfgPaperSize').value = cfg.paperSize || 'K80';
     if ($('cfgTrackingQrUrl')) $('cfgTrackingQrUrl').value = cfg.trackingQrUrl || CFG.TRACKING_GEM_URL;
+    if ($('cfgFooterNote')) $('cfgFooterNote').value = cfg.footerNote || '';
 
     const bankOpts = CFG.VN_BANKS.map(b => `<option value="${b.code}">${b.code} — ${b.name}</option>`).join('');
     for (let i = 1; i <= 3; i++) {
@@ -333,6 +334,7 @@
       hotline: ($('cfgHotline')?.value || '').trim(),
       paperSize: $('cfgPaperSize')?.value || 'K80',
       trackingQrUrl: ($('cfgTrackingQrUrl')?.value || '').trim() || CFG.TRACKING_GEM_URL,
+      footerNote: ($('cfgFooterNote')?.value || '').trim(),
       banks
     });
 

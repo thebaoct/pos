@@ -38,6 +38,7 @@
     address: 'Cần Thơ, Việt Nam',
     paperSize: 'K80', // 'K80' | 'K57'
     trackingQrUrl: TRACKING_GEM_URL,
+    footerNote: '',
     banks: [
       { id: 1, bankId: 'MB', bin: '970422', accNum: '', accName: '', label: 'NH 1' },
       { id: 2, bankId: 'VCB', bin: '970436', accNum: '', accName: '', label: 'NH 2' },

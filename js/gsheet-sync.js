@@ -492,20 +492,27 @@
     }
   }
 
-  async function restoreAllDataFromGoogleSheet() {
+  async function restoreAllDataFromGoogleSheet(maxOrders = 0) {
     const cfg = getConfig();
     if (!cfg.webAppUrl || !cfg.secretToken) {
       alert('Vui lòng nhập Web App URL và Mã bí mật Google Sheet rồi bấm Lưu cấu hình trước.');
       return;
     }
-    if (!confirm('Khôi phục TOÀN BỘ dữ liệu cửa hàng (Cấu hình, Sản phẩm, Kho thẻ, Khách hàng, Sổ nợ, Ví và Đơn hàng) từ Google Sheet về máy?\n(Dữ liệu mới sẽ được gộp/nạp về máy để chạy ngay kể cả khi không có Firebase.)')) {
+    const limitOrders = Math.max(0, Number(maxOrders) || 0);
+    const confirmMsg = limitOrders > 0
+      ? `Đồng bộ Cấu hình, Sản phẩm, Kho thẻ, Khách hàng, Sổ nợ, Ví và ${limitOrders} đơn hàng gần nhất từ Google Sheet về máy?`
+      : 'Khôi phục TOÀN BỘ dữ liệu cửa hàng (Cấu hình, Sản phẩm, Kho thẻ, Khách hàng, Sổ nợ, Ví và toàn bộ lịch sử Đơn hàng) từ Google Sheet về máy?\n(Dữ liệu mới sẽ được gộp/nạp về máy để chạy ngay kể cả khi không có Firebase.)';
+    if (!confirm(confirmMsg)) {
       return;
     }
 
-    if (global.AppUI) global.AppUI.openProgress('Đang tải Cấu hình, Danh bạ, Kho thẻ & đợt đơn đầu tiên từ Google Sheet...', 10);
+    const startMsg = limitOrders > 0
+      ? `Đang tải Cấu hình, Danh bạ, Kho thẻ & ${limitOrders} đơn gần nhất từ Google Sheet...`
+      : 'Đang tải Cấu hình, Danh bạ, Kho thẻ & đợt đơn đầu tiên từ Google Sheet...';
+    if (global.AppUI) global.AppUI.openProgress(startMsg, 10);
     setSuppressSync(true);
     try {
-      const PAGE_SIZE = 400;
+      const PAGE_SIZE = limitOrders > 0 ? Math.min(400, limitOrders) : 400;
       let offset = 0;
       let hasMore = true;
       let totalOrders = 0;
@@ -516,10 +523,12 @@
 
       while (hasMore) {
         const isFirstPage = offset === 0;
+        const reqSize = limitOrders > 0 ? Math.min(PAGE_SIZE, limitOrders - allRestoredOrders.length) : PAGE_SIZE;
+        if (reqSize <= 0) break;
         const res = await postToAppsScript({
           action: 'fullRestore',
           orderOffset: offset,
-          orderPageSize: PAGE_SIZE,
+          orderPageSize: reqSize,
           includeSystem: isFirstPage
         }, cfg);
 
@@ -552,7 +561,9 @@
           );
         }
 
-        if (res.hasMoreOrders && Number(res.nextOffset) > offset) {
+        if (limitOrders > 0 && allRestoredOrders.length >= limitOrders) {
+          hasMore = false;
+        } else if (res.hasMoreOrders && Number(res.nextOffset) > offset) {
           offset = Number(res.nextOffset);
         } else {
           hasMore = false;
@@ -568,7 +579,7 @@
       if (global.AppUI) {
         global.AppUI.updateProgress(
           100,
-          `✅ Khôi phục TOÀN BỘ thành công từ Google Sheet${sheetsTxt}! (${allRestoredOrders.length} đơn, ${totalCustomers} khách, ${totalDebts} công nợ).`
+          limitOrders > 0 ? `✅ Đồng bộ thành công ${allRestoredOrders.length} đơn gần nhất từ Google Sheet${sheetsTxt}! (${totalCustomers} khách, ${totalDebts} công nợ).` : `✅ Khôi phục TOÀN BỘ thành công từ Google Sheet${sheetsTxt}! (${allRestoredOrders.length} đơn, ${totalCustomers} khách, ${totalDebts} công nợ).`
         );
       }
     } catch (err) {
@@ -703,7 +714,8 @@
     testGoogleSheetConnection,
     queryOrdersFromSheet,
     syncAllOrdersToGoogleSheet,
-    restoreAllDataFromGoogleSheet
+    restoreAllDataFromGoogleSheet,
+    restoreRecentOrdersFromGoogleSheet: (limit = 50) => restoreAllDataFromGoogleSheet(limit)
   };
 
   if (typeof module !== 'undefined' && module.exports) {

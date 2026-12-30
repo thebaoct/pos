@@ -57,6 +57,7 @@
       qty,
       total,
       skuKey,
+      note: String(raw.note || '').trim(),
       cards
     };
   }
@@ -225,6 +226,7 @@
       address: String(raw.address !== undefined ? raw.address : (base.address || '')).trim(),
       paperSize: raw.paperSize || base.paperSize || 'K80',
       trackingQrUrl: raw.trackingQrUrl || base.trackingQrUrl || CFG.TRACKING_GEM_URL,
+      footerNote: String(raw.footerNote !== undefined ? raw.footerNote : (base.footerNote || '')).trim(),
       banks
     };
   }
@@ -306,6 +308,7 @@
         costPrice: it.costPrice,
         qty: it.qty,
         total: it.total,
+        note: String(it.note || '').trim(),
         cardList: (it.cards || []).map(c => ({
           code: c.code,
           serial: c.seri,

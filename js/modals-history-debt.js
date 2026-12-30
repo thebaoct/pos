@@ -210,6 +210,7 @@
     viewingHistoryOrder = null;
     const area = $('historyInvoiceArea');
     if (!area) return;
+    area.classList.toggle('paper-k57', cfg.paperSize === 'K57');
 
     const logsHtml = logs.length === 0
       ? '<tr><td colspan="3" class="empty-cell">Chưa có lịch sử biến động</td></tr>'
@@ -240,6 +241,7 @@
         <tbody>${logsHtml}</tbody>
       </table>
       <div class="inv-barcode-wrap"><svg id="histTrackingBarcode"></svg></div>
+      ${cfg.footerNote ? `<div class="inv-footer-note">${esc(cfg.footerNote)}</div>` : ''}
     `;
 
     Media.renderTrackingCodes('#histTrackingBarcode', 'hist_trackingQrCode', p, cfg.trackingQrUrl);
@@ -423,6 +425,7 @@
     const cfg = Store.getStoreConfig();
     const area = $('historyInvoiceArea');
     if (!area) return;
+    area.classList.toggle('paper-k57', cfg.paperSize === 'K57');
 
     const itemsHtml = (o.items || []).map(it => {
       const faceLabel = C.toNonNegativeNumber(it.face) > 0 ? ` x${C.formatMoney(it.face)}` : '';
@@ -438,10 +441,13 @@
           return `<div class="inv-card-box card-secret-line">${codeHtml}${seriHtml}</div>`;
         })
         .join('');
+      const itemNoteTxt = String(it.note || '').trim();
+      const itemNoteHtml = itemNoteTxt ? `<div class="inv-item-note">📝 ${esc(itemNoteTxt)}</div>` : '';
       return `
         <tr>
           <td class="col-prod">
             <div class="inv-prod-name">${esc(it.productName)}${faceLabel}</div>
+            ${itemNoteHtml}
             ${cardLines}
           </td>
           <td class="col-qty">${it.qty}</td>
@@ -489,6 +495,7 @@
           <div class="inv-bank-info"><b>${esc(bank.bankId)}</b> — ${esc(bank.accNum)}<br>${esc(bank.accName)}</div>
         </div>` : ''}
       <div class="inv-barcode-wrap"><svg id="histTrackingBarcode"></svg></div>
+      ${cfg.footerNote ? `<div class="inv-footer-note">${esc(cfg.footerNote)}</div>` : ''}
     `;
 
     if (showQr && bank && bank.accNum) {

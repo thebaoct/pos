@@ -74,7 +74,7 @@
       <!-- 1. THÔNG TIN ĐƠN HÀNG -->
       <section class="panel">
         <h3 class="panel-title">1. Thông tin Đơn hàng</h3>
-        <div class="form-grid">
+        <div class="form-grid-3">
           <div class="field">
             <label for="inpOrderId">Mã Hóa Đơn</label>
             <input type="text" id="inpOrderId" oninput="AppPOS.posState.orderId=this.value;renderAll()">
@@ -83,6 +83,12 @@
             <label for="inpDate">Ngày bán</label>
             <input type="date" id="inpDate" onchange="renderAll()">
           </div>
+          <div class="field">
+            <label for="inpTime">Giờ bán (chỉnh tay)</label>
+            <input type="time" id="inpTime" step="1" onchange="renderAll()" oninput="renderAll()">
+          </div>
+        </div>
+        <div class="form-grid" style="margin-top:8px;">
           <div class="field autocomplete-field">
             <label for="inpPhone">SĐT Khách hàng (trống = tự sinh KH_XXXXXX)</label>
             <input type="text" id="inpPhone" placeholder="VD: 0901234567" autocomplete="off" oninput="onCustomerPhoneInput()" onfocus="onCustomerPhoneInput()">
@@ -170,7 +176,16 @@
             <label for="inpQty" style="font-weight:600;font-size:13px;">Số lượng:</label>
             <input type="number" id="inpQty" min="1" value="1" style="width:76px;" oninput="renderCardInputs()">
           </div>
-          <button type="button" class="btn btn-sm btn-outline" onclick="toggleBulk()">📋 Dán nhiều mã (Excel/Text)</button>
+          <div class="btn-row">
+            <button type="button" class="btn-note-paper" onclick="toggleNewItemNoteBox()" title="Thêm ghi chú công khai cho sản phẩm này">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>
+              <span>Ghi chú SP</span>
+            </button>
+            <button type="button" class="btn btn-sm btn-outline" onclick="toggleBulk()">📋 Dán nhiều mã (Excel/Text)</button>
+          </div>
+        </div>
+        <div id="newItemNoteBox" class="item-note-box">
+          <input type="text" id="inpItemNote" placeholder="Nhập ghi chú công khai cho sản phẩm này (hiển thị trên hóa đơn & lưu Cloud/Sheet)...">
         </div>
 
         <!-- Khung dán nhiều mã -->
@@ -332,6 +347,7 @@
         <div class="inv-barcode-wrap">
           <svg id="trackingBarcode"></svg>
         </div>
+        <div id="invFooterNote" class="inv-footer-note" style="display:none;"></div>
       </div>
     </div>
   </main>
@@ -471,6 +487,10 @@
           <div class="field" style="margin-top:8px;">
             <label>Liên kết QR nhỏ góc trên phải hóa đơn</label>
             <input type="text" id="cfgTrackingQrUrl">
+          </div>
+          <div class="field" style="margin-top:8px;">
+            <label>Ghi chú chân trang hóa đơn (chữ nhỏ hiển thị ở cuối bill)</label>
+            <textarea id="cfgFooterNote" rows="2" placeholder="VD: Cảm ơn quý khách đã ủng hộ dịch vụ, mọi thắc mắc vui lòng quét mã QR trên để liên hệ CSKH"></textarea>
           </div>
 
           <h4 style="margin:14px 0 8px;">Cấu hình 3 Tài khoản Ngân hàng (VietQR)</h4>
@@ -645,6 +665,7 @@
               <button class="btn btn-sm btn-dark" onclick="saveGoogleSheetConfigUI()">💾 Lưu cấu hình Google Sheet</button>
               <button class="btn btn-sm btn-info" onclick="testGoogleSheetConnectionUI()">🧪 Kiểm tra kết nối</button>
               <button class="btn btn-sm btn-success" onclick="syncAllOrdersToGoogleSheet()">⬆ Đồng bộ Toàn bộ lên Sheet</button>
+              <button class="btn btn-sm btn-primary" onclick="restoreRecentOrdersFromGoogleSheet(50)">⬇ Đồng bộ 50 đơn gần nhất từ Sheet</button>
               <button class="btn btn-sm btn-warn" onclick="restoreAllDataFromGoogleSheet()">⬇ Khôi phục Toàn bộ từ Sheet</button>
             </div>
             <div style="font-size:11.5px;color:#475569;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:7px 9px;line-height:1.45;">

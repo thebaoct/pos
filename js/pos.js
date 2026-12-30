@@ -37,6 +37,47 @@
       .replace(/"/g, '&quot;');
   }
 
+  function normalizeTimeForInput(rawTime) {
+    const t = String(rawTime || '').trim();
+    if (/^\d{2}:\d{2}:\d{2}$/.test(t)) return t;
+    if (/^\d{2}:\d{2}$/.test(t)) return t + ':00';
+    return C.getNowTimeStr();
+  }
+
+  function getOrderTimeInput() {
+    const raw = ($('inpTime')?.value || '').trim();
+    if (!raw) return C.getNowTimeStr();
+    return normalizeTimeForInput(raw);
+  }
+
+  const PAPER_PLUS_ICON_SVG = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="12" y1="18" x2="12" y2="12"/><line x1="9" y1="15" x2="15" y2="15"/></svg>';
+
+  function toggleNewItemNoteBox() {
+    const box = $('newItemNoteBox');
+    if (!box) return;
+    const isOpen = box.classList.toggle('open');
+    if (isOpen && $('inpItemNote')) $('inpItemNote').focus();
+  }
+
+  function toggleCartItemNote(index) {
+    const it = posState.cartItems[index];
+    if (!it) return;
+    it._noteOpen = !it._noteOpen;
+    renderCartList();
+    if (it._noteOpen) {
+      const inp = $('cartItemNote_' + index);
+      if (inp) inp.focus();
+    }
+  }
+
+  function updateCartItemNote(index, value) {
+    const it = posState.cartItems[index];
+    if (!it) return;
+    it.note = String(value || '');
+    const summary = getCurrentSummary();
+    renderInvoicePreview(summary);
+  }
+
   // ==================== KHỞI TẠO & DROPDOWN SẢN PHẨM ====================
   function populateCatalogDropdowns() {
     const catalog = Store.getCatalog();
@@ -257,6 +298,7 @@
       }
     }
 
+    const itemNote = ($('inpItemNote')?.value || '').trim();
     posState.cartItems.push({
       productName: name,
       face,
@@ -265,11 +307,14 @@
       qty,
       total: sellingPrice * qty,
       skuKey,
+      note: itemNote,
       cards
     });
 
-    // Reset ô nhập mã thẻ về 1 dòng trống
+    // Reset ô nhập mã thẻ & ghi chú SP về trống
     if ($('inpQty')) $('inpQty').value = 1;
+    if ($('inpItemNote')) $('inpItemNote').value = '';
+    if ($('newItemNoteBox')) $('newItemNoteBox').classList.remove('open');
     renderCardInputs();
     onProductChange(); // Cập nhật lại số tồn kho trên dropdown
     renderAll();
@@ -575,15 +620,25 @@
     tbody.innerHTML = posState.cartItems.map((it, i) => {
       const stockCnt = (it.cards || []).filter(c => c.fromStock).length;
       const stockTag = stockCnt > 0 ? `<span class="mini-badge">Kho: ${stockCnt}</span>` : '';
+      const hasNote = Boolean((it.note || '').trim());
+      const noteEditorHtml = it._noteOpen
+        ? `<div class="cart-item-note-wrap"><input type="text" id="cartItemNote_${i}" class="cart-item-note-input" value="${escapeHtml(it.note || '')}" placeholder="Nhập ghi chú công khai cho SP này..." oninput="updateCartItemNote(${i}, this.value)"></div>`
+        : (hasNote ? `<div class="cart-item-note-preview">📝 ${escapeHtml(it.note)}</div>` : '');
       return `
         <tr>
           <td>
             <div class="cart-item-name">${escapeHtml(it.productName)} ${stockTag}</div>
             <div class="cart-item-sub">MG ${C.formatMoney(it.face)} × ${C.formatMoney(it.sellingPrice)}đ</div>
+            ${noteEditorHtml}
           </td>
           <td class="num">${it.qty}</td>
           <td class="num">${C.formatMoney(it.total)}</td>
-          <td class="num"><button class="btn-icon-del" onclick="removeItem(${i})" title="Xóa dòng">✖</button></td>
+          <td class="num">
+            <div class="cart-row-actions">
+              <button type="button" class="btn-note-paper btn-note-paper-sm${hasNote ? ' has-note' : ''}" onclick="toggleCartItemNote(${i})" title="${hasNote ? 'Sửa ghi chú sản phẩm' : 'Thêm ghi chú sản phẩm'}">${PAPER_PLUS_ICON_SVG}</button>
+              <button type="button" class="btn-icon-del" onclick="removeItem(${i})" title="Xóa dòng">✖</button>
+            </div>
+          </td>
         </tr>`;
     }).join('');
   }
@@ -608,7 +663,7 @@
 
     if ($('invTitle')) $('invTitle').textContent = 'HÓA ĐƠN BÁN HÀNG';
     if ($('invOrderId')) $('invOrderId').textContent = posState.orderId;
-    if ($('invDate')) $('invDate').textContent = `${$('inpDate')?.value || C.getTodayISO()} ${C.getNowTimeStr().slice(0, 5)}`;
+    if ($('invDate')) $('invDate').textContent = `${$('inpDate')?.value || C.getTodayISO()} ${getOrderTimeInput().slice(0, 5)}`;
     if ($('invCustName')) $('invCustName').textContent = ($('inpCustomerName')?.value || 'Khách lẻ').trim();
     if ($('invCustPhone')) $('invCustPhone').textContent = ($('inpPhone')?.value || '---').trim();
 
@@ -632,10 +687,13 @@
               return `<div class="inv-card-box card-secret-line">${codeHtml}${seriHtml}</div>`;
             })
             .join('');
+          const itemNoteTxt = String(it.note || '').trim();
+          const itemNoteHtml = itemNoteTxt ? `<div class="inv-item-note">📝 ${escapeHtml(itemNoteTxt)}</div>` : '';
           return `
             <tr>
               <td class="col-prod">
                 <div class="inv-prod-name">${escapeHtml(it.productName)}${faceLabel}</div>
+                ${itemNoteHtml}
                 ${cardLines}
               </td>
               <td class="col-qty">${it.qty}</td>
@@ -728,6 +786,19 @@
         }
       } else {
         qrBox.style.display = 'none';
+      }
+    }
+
+    // Ghi chú nhỏ chân trang hóa đơn
+    const footerEl = $('invFooterNote');
+    if (footerEl) {
+      const fNote = String(cfg.footerNote || '').trim();
+      if (fNote) {
+        footerEl.style.display = 'block';
+        footerEl.textContent = fNote;
+      } else {
+        footerEl.style.display = 'none';
+        footerEl.textContent = '';
       }
     }
 
@@ -912,13 +983,13 @@
     const orderRecord = {
       id: finalOrderId,
       date: orderDate,
-      time: C.getNowTimeStr(),
+      time: getOrderTimeInput(),
       createdAt: new Date().toISOString(),
       phone,
       customerName: custName,
       note: orderNote,
       publicNote: orderPublicNote,
-      items: JSON.parse(JSON.stringify(posState.cartItems)),
+      items: posState.cartItems.map(({ _noteOpen, ...rest }) => JSON.parse(JSON.stringify({ ...rest, note: String(rest.note || '').trim() }))),
       subTotal: summary.subTotal,
       surcharge: summary.surcharge,
       discount: summary.discount,
@@ -975,11 +1046,12 @@
       ...oldOrder,
       id: posState.editingOrderId,
       date: $('inpDate')?.value || oldOrder.date || C.getTodayISO(),
+      time: getOrderTimeInput(),
       phone,
       customerName: custName,
       note: ($('inpNote')?.value || '').trim(),
       publicNote: ($('inpPublicNote')?.value || '').trim(),
-      items: JSON.parse(JSON.stringify(posState.cartItems)),
+      items: posState.cartItems.map(({ _noteOpen, ...rest }) => JSON.parse(JSON.stringify({ ...rest, note: String(rest.note || '').trim() }))),
       subTotal: summary.subTotal,
       surcharge: summary.surcharge,
       discount: summary.discount,
@@ -1019,6 +1091,7 @@
 
     if ($('inpOrderId')) $('inpOrderId').value = order.id;
     if ($('inpDate')) $('inpDate').value = order.date || C.getTodayISO();
+    if ($('inpTime')) $('inpTime').value = normalizeTimeForInput(order.time);
     if ($('inpPhone')) $('inpPhone').value = order.phone || '';
     if ($('inpCustomerName')) $('inpCustomerName').value = order.customerName || '';
     if ($('inpNote')) $('inpNote').value = order.note || '';
@@ -1071,6 +1144,9 @@
 
     if ($('inpOrderId')) $('inpOrderId').value = posState.orderId;
     if ($('inpDate')) $('inpDate').value = posState.date;
+    if ($('inpTime')) $('inpTime').value = C.getNowTimeStr();
+    if ($('inpItemNote')) $('inpItemNote').value = '';
+    if ($('newItemNoteBox')) $('newItemNoteBox').classList.remove('open');
     if ($('inpPhone')) $('inpPhone').value = '';
     if ($('inpCustomerName')) $('inpCustomerName').value = '';
     if ($('inpNote')) $('inpNote').value = '';
@@ -1170,6 +1246,9 @@
     renderCardInputs,
     toggleBulk,
     processBulkData,
+    toggleNewItemNoteBox,
+    toggleCartItemNote,
+    updateCartItemNote,
     addToCart,
     removeItem,
     resetCart,

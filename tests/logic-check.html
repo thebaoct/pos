@@ -4,38 +4,58 @@
   <meta charset="UTF-8">
   <title>Kiểm thử tự động — POS Logic & Anti-Regression</title>
   <style>
-    body { font-family: system-ui, sans-serif; max-width: 820px; margin: 24px auto; padding: 0 16px; background: #f8fafc; }
-    .pass { color: #15803d; background: #dcfce7; padding: 8px 12px; border-radius: 6px; margin-bottom: 6px; }
-    .fail { color: #b91c1c; background: #fee2e2; padding: 8px 12px; border-radius: 6px; margin-bottom: 6px; font-weight: 700; }
+    body { font-family: system-ui, sans-serif; max-width: 880px; margin: 24px auto; padding: 0 16px; background: #f8fafc; color: #0f172a; }
+    h2 { margin-bottom: 6px; }
+    .sub { color: #475569; font-size: 13px; margin-bottom: 16px; }
+    .group { font-weight: 700; margin: 16px 0 8px; color: #1e293b; border-bottom: 1px solid #cbd5e1; padding-bottom: 4px; }
+    .pass { color: #15803d; background: #dcfce7; padding: 8px 12px; border-radius: 6px; margin-bottom: 6px; font-size: 13.5px; }
+    .fail { color: #b91c1c; background: #fee2e2; padding: 8px 12px; border-radius: 6px; margin-bottom: 6px; font-weight: 700; font-size: 13.5px; }
+    .summary { padding: 12px 14px; border-radius: 8px; font-size: 15px; font-weight: 700; margin-bottom: 14px; }
+    .summary.ok { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
+    .summary.err { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
   </style>
   <script src="../js/config.js"></script>
   <script src="../js/calc.js"></script>
   <script src="../js/schema-adapter.js"></script>
   <script src="../js/store.js"></script>
+  <script src="../js/gsheet-sync.js"></script>
 </head>
 <body>
   <h2>✅ Kiểm thử Logic POS (Chống sửa chỗ này hỏng chỗ kia)</h2>
+  <div class="sub">Chạy trực tiếp trên trình duyệt — tự cô lập dữ liệu kiểm thử, không ảnh hưởng dữ liệu bán hàng thật trong máy.</div>
   <div id="results"></div>
   <script>
     const out = document.getElementById('results');
     const C = window.AppCalc;
+    const S = window.AppSchema;
+    const G = window.AppGSheet;
     let passed = 0, failed = 0;
+    let html = '';
 
+    function group(title) {
+      html += `<div class="group">${title}</div>`;
+    }
     function test(name, fn) {
       try {
         fn();
         passed++;
-        out.innerHTML += `<div class="pass">PASS: ${name}</div>`;
+        html += `<div class="pass">PASS: ${name}</div>`;
       } catch (e) {
         failed++;
-        out.innerHTML += `<div class="fail">FAIL: ${name} — ${e.message}</div>`;
+        html += `<div class="fail">FAIL: ${name} — ${e.message}</div>`;
       }
     }
     function eq(a, b, msg) {
-      if (a !== b) throw new Error(`${msg || ''} (nhận ${a}, kỳ vọng ${b})`);
+      if (a !== b) throw new Error(`${msg || ''} (nhận ${JSON.stringify(a)}, kỳ vọng ${JSON.stringify(b)})`);
+    }
+    function ok(cond, msg) {
+      if (!cond) throw new Error(msg || 'Điều kiện kiểm tra không đúng');
     }
 
-    test('Gộp nợ cũ 100k + đơn mới 50k + khách đưa 120k => không nhầm thành tiền thừa', () => {
+    // === 1. LOGIC TÍNH TOÁN ===
+    group('1. Logic tính toán hóa đơn, nợ FIFO, ví & VietQR (calc.js)');
+
+    test('Gộp nợ cũ 100k + đơn mới 50k + khách đưa 120k => trừ 50k đơn mới, 70k nợ cũ, 0 tiền thừa', () => {
       const r = C.calcOrderSummary([{ qty: 1, sellingPrice: 50000, costPrice: 48000 }], {
         oldDebt: 100000, includeOldDebt: true, prepaid: 120000
       });
@@ -44,6 +64,16 @@
       eq(r.paidForOldDebt, 70000);
       eq(r.newCreditExcess, 0);
       eq(r.displayRemain, 30000);
+    });
+
+    test('Gộp nợ cũ 100k + đơn mới 50k + khách đưa 180k => sạch nợ và dư đúng 30k tiền thừa', () => {
+      const r = C.calcOrderSummary([{ qty: 1, sellingPrice: 50000, costPrice: 48000 }], {
+        oldDebt: 100000, includeOldDebt: true, prepaid: 180000
+      });
+      eq(r.paidForNewOrder, 50000);
+      eq(r.paidForOldDebt, 100000);
+      eq(r.newCreditExcess, 30000);
+      eq(r.displayRemain, 0);
     });
 
     test('Ví tiền thừa bị chặn trần bởi billCurrent sau giảm giá (không bao giờ âm)', () => {
@@ -75,14 +105,172 @@
 
     test('VietQR EMVCo Offline có độ dài chuẩn và CRC-16 hợp lệ', () => {
       const payload = C.buildVietQRPayload({ bin: '970422', accountNumber: '0123456789', amount: 50000, description: 'TT TB01' });
-      if (!payload.startsWith('000201')) throw new Error('Sai header EMVCo');
-      if (!payload.includes('5303704')) throw new Error('Thiếu mã tiền tệ VND 704');
+      ok(payload.startsWith('000201'), 'Sai header EMVCo');
+      ok(payload.includes('5303704'), 'Thiếu mã tiền tệ VND 704');
       const body = payload.slice(0, -4);
       const crc = payload.slice(-4);
       eq(C.crc16CcittFalse(body), crc, 'CRC-16 không khớp');
     });
 
-    out.innerHTML = `<h3>Kết quả: ${passed} PASS / ${failed} FAIL</h3>` + out.innerHTML;
+    // === 2. TƯƠNG THÍCH SCHEMA & GHI CHÚ CÔNG KHAI ===
+    group('2. Tương thích dữ liệu Firestore cũ & Ghi chú công khai (schema-adapter.js)');
+
+    test('Chuẩn hóa đơn cũ từ Firestore (name, payment, cart, cardList/serial)', () => {
+      const norm = S.normalizeOrder({
+        id: 'TB1TTQH', date: '2026-11-04', time: '22:08',
+        name: 'Anh Dự', phone: '0344106888', payment: 'TRANSFER', isPaid: true, total: 50000,
+        cart: [{ cardType: 'Garena', faceValue: 50000, price: 50000, qty: 1, total: 50000, cardList: [{ code: 'G111', serial: 'SR001' }] }]
+      });
+      eq(norm.customerName, 'Anh Dự');
+      eq(norm.paymentMethod, 'TRANSFER');
+      eq(norm.items.length, 1);
+      eq(norm.items[0].cards[0].seri, 'SR001');
+    });
+
+    test('Tách bạch publicNote (hiện trên hóa đơn) và note nội bộ khi normalize & serialize', () => {
+      const norm = S.normalizeOrder({
+        id: 'TB_PUB_01', date: '2026-12-29', time: '17:10:00',
+        phone: '0901234567', customerName: 'Anh A',
+        publicNote: 'Bảo hành 24h', note: 'Khách quen',
+        items: [], subTotal: 50000, revenue: 50000, orderNetTotal: 50000, total: 50000,
+        prepaid: 50000, paymentMethod: 'TRANSFER', isPaid: true
+      });
+      eq(norm.publicNote, 'Bảo hành 24h');
+      eq(norm.note, 'Khách quen');
+      const ser = S.serializeOrderForCloud(norm);
+      eq(ser.publicNote, 'Bảo hành 24h');
+      eq(ser.internalNote, 'Khách quen');
+    });
+
+    // === 3. GOOGLE SHEET V3 ===
+    group('3. Google Sheet v3 (15+1 cột, chia tab năm, tách UID, phân trang không giới hạn)');
+
+    test('Ánh xạ đúng 15 cột A-O chuẩn và giữ nguyên thứ tự', () => {
+      const expected = [
+        'MaDon', 'Ngay', 'Gio', 'SDT', 'KhachHang',
+        'DoanhThu', 'PhuThu', 'GiamGia', 'DungVi', 'ThucThuDon',
+        'TraTruoc', 'PhuongThuc', 'DaThanhToan', 'LaiRong', 'GhiChu'
+      ];
+      eq(JSON.stringify(G.SHEET_HEADERS), JSON.stringify(expected));
+      const row = G.mapOrderToSheetRow({
+        id: 'TB_GS_01', date: '2026-12-29', time: '17:15:00',
+        phone: '0901234567', customerName: 'Anh B',
+        revenue: 100000, surcharge: 5000, discount: 10000, creditUsed: 15000,
+        orderNetTotal: 80000, prepaid: 80000, paymentMethod: 'TRANSFER',
+        isPaid: true, netProfit: 12000, publicNote: 'Cảm ơn quý khách', note: 'Đã giao'
+      });
+      eq(Object.keys(row).length, 15);
+      eq(row.DaThanhToan, 'TRUE');
+      eq(row.GhiChu, '[Công khai] Cảm ơn quý khách | [Nội bộ] Đã giao');
+    });
+
+    test('Cột 16 ChiTietDon_JSON khôi phục nguyên vẹn giỏ hàng + mã thẻ/seri + ngân hàng', () => {
+      const row = G.mapOrderToSheetRow({
+        id: 'TB_V3_001', date: '2026-12-29', time: '18:30:00',
+        phone: '0909888777', customerName: 'Anh Minh',
+        subTotal: 100000, surcharge: 0, discount: 5000, revenue: 95000,
+        creditUsed: 10000, orderNetTotal: 85000, total: 85000, prepaid: 85000,
+        paymentMethod: 'TRANSFER', selectedBank: 1, isPaid: true, netProfit: 7000,
+        publicNote: 'Bảo hành 24h', note: 'Khách VIP',
+        items: [{ productName: 'Garena', faceValue: 50000, price: 50000, cost: 46500, qty: 2, cards: [{ code: 'GRN-111', seri: 'SR-001' }] }]
+      }, true);
+      eq(Object.keys(row).length, 16);
+      const restored = G.sheetRowToStoreOrder(row);
+      eq(restored.selectedBank, 1);
+      eq(restored.publicNote, 'Bảo hành 24h');
+      eq(restored.note, 'Khách VIP');
+      eq(restored.items[0].cards[0].code, 'GRN-111');
+      eq(restored.items[0].cards[0].seri, 'SR-001');
+    });
+
+    test('Chia tab theo năm (1 năm = 1 trang tính) & gộp ưu tiên nội bộ lọc trùng Sheet', () => {
+      eq(G.resolveYearSheetName('HoaDon', '2026-12-29'), 'HoaDon_2026');
+      eq(G.resolveYearSheetName('HoaDon_2026', '2025-08-15'), 'HoaDon_2025');
+      const merged = G.mergeLocalAndSheetOrders(
+        [{ id: 'TB_001', revenue: 50000 }],
+        [{ MaDon: 'TB_001', DoanhThu: 50000 }, { MaDon: 'TB_OLD_2025', DoanhThu: 200000 }]
+      );
+      eq(merged.localList.length, 1);
+      eq(merged.sheetOnly.length, 1);
+      eq(merged.sheetOnly[0].MaDon, 'TB_OLD_2025');
+    });
+
+    test('Cô lập cấu hình Google Sheet theo từng UID tài khoản (tự dọn sau khi kiểm thử)', () => {
+      const prevScope = G.getAccountScope();
+      const rawBefore = localStorage.getItem('thebao_gsheet_configs_by_uid_v1');
+      try {
+        G.setAccountScope('__test_uid_A__');
+        G.saveScopedConfig({ enabled: true, webAppUrl: 'https://script.google.com/macros/s/A/exec', secretToken: 'TA', sheetName: 'ShopA' });
+        eq(G.getConfig().sheetName, 'ShopA');
+        G.setAccountScope('__test_uid_B__');
+        eq(G.getConfig().enabled, false);
+        eq(G.getConfig().webAppUrl, '');
+      } finally {
+        if (rawBefore === null) localStorage.removeItem('thebao_gsheet_configs_by_uid_v1');
+        else localStorage.setItem('thebao_gsheet_configs_by_uid_v1', rawBefore);
+        localStorage.removeItem('thebao_gsheet_retry_queue_v1___test_uid_A__');
+        localStorage.removeItem('thebao_gsheet_retry_queue_v1___test_uid_B__');
+        G.setAccountScope(prevScope);
+      }
+    });
+
+    test('Thuật toán cắt lát phân trang 1.150 đơn qua 3 tab năm lấy đủ 100% không trùng, không sót', () => {
+      const sheets = [
+        Array.from({ length: 600 }, (_, i) => `2026_${i + 1}`),
+        Array.from({ length: 400 }, (_, i) => `2025_${i + 1}`),
+        Array.from({ length: 150 }, (_, i) => `2024_${i + 1}`)
+      ];
+      let offset = 0, hasMore = true, collected = [];
+      while (hasMore) {
+        const pageStart = offset, pageEnd = offset + 400;
+        let cursor = 0, total = 0;
+        for (const rows of sheets) {
+          const n = rows.length;
+          total += n;
+          if (cursor + n > pageStart && cursor < pageEnd) {
+            const lStart = Math.max(0, pageStart - cursor);
+            const lEnd = Math.min(n, pageEnd - cursor);
+            const slice = rows.slice(n - lEnd, n - lStart);
+            for (let i = slice.length - 1; i >= 0; i--) collected.push(slice[i]);
+          }
+          cursor += n;
+        }
+        hasMore = pageEnd < total;
+        offset = pageEnd;
+      }
+      eq(collected.length, 1150);
+      eq(collected[0], '2026_600');
+      eq(collected[1149], '2024_1');
+    });
+
+
+    // === 4. NÂNG CẤP HÓA ĐƠN ===
+    group('4. Nâng cấp hóa đơn (giờ thủ công, ghi chú từng SP, chân trang hóa đơn)');
+
+    test('Ghi chú từng sản phẩm (item.note) giữ nguyên qua Schema & khôi phục Google Sheet cột 16', () => {
+      const order = S.normalizeOrder({
+        id: 'TB_NOTE_BR_01', date: '2026-12-30', time: '09:15:30',
+        phone: '0901234567', customerName: 'Anh K', paymentMethod: 'CASH', isPaid: true,
+        items: [{ productName: 'Garena', face: 50000, sellingPrice: 50000, costPrice: 48000, qty: 1, note: 'Nạp ID 123456', cards: [{ code: 'G-1', seri: 'S-1' }] }]
+      });
+      eq(order.time, '09:15:30');
+      eq(order.items[0].note, 'Nạp ID 123456');
+      const ser = S.serializeOrderForCloud(order);
+      eq(ser.cart[0].note, 'Nạp ID 123456');
+      const restored = G.sheetRowToStoreOrder(G.mapOrderToSheetRow(order, true));
+      eq(restored.items[0].note, 'Nạp ID 123456');
+    });
+
+    test('StoreConfig giữ nguyên ghi chú chân trang hóa đơn (footerNote)', () => {
+      const cfg = S.normalizeStoreConfig({
+        shopName: 'SHOP TEST',
+        footerNote: 'Cảm ơn quý khách đã ủng hộ dịch vụ!'
+      });
+      eq(cfg.footerNote, 'Cảm ơn quý khách đã ủng hộ dịch vụ!');
+    });
+
+    const sumClass = failed === 0 ? 'ok' : 'err';
+    out.innerHTML = `<div class="summary ${sumClass}">Kết quả: ${passed} PASS / ${failed} FAIL</div>` + html;
   </script>
 </body>
 </html>
