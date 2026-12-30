@@ -391,6 +391,32 @@
     location.reload();
   }
 
+
+  async function handleLogoutAll() {
+    if (!confirm('Đăng xuất TẤT CẢ (Firebase + Google Sheet) và xóa sạch dữ liệu cửa hàng hiện tại trên máy rồi tải lại trang?\n(Dữ liệu trên Firebase Cloud và Google Sheet vẫn được giữ nguyên. Phiên mới sẽ sạch 100% để đăng nhập tài khoản khác không bị lỗi.)')) {
+      return;
+    }
+    localStorage.removeItem('thebao_prefer_offline');
+    localStorage.removeItem(LAST_UID_KEY);
+    remoteApplyDepth++;
+    setSheetSuppress(true);
+    try {
+      if (global.AppGSheet && global.AppGSheet.logoutGoogleSheet) {
+        await global.AppGSheet.logoutGoogleSheet(true, true);
+      } else {
+        await Store.resetLocalDataForAccountSwitch();
+      }
+      setSheetAccountScope('offline');
+      if (auth) {
+        await auth.signOut();
+      }
+    } finally {
+      setSheetSuppress(false);
+      remoteApplyDepth = Math.max(0, remoteApplyDepth - 1);
+    }
+    location.reload();
+  }
+
   // ==================== FIRESTORE PATH HELPERS ====================
   function getTreeOrderRef(root, orderId, dateStr) {
     const parts = String(dateStr || '2026-01-01').split('-');
@@ -767,6 +793,7 @@
     handleChangePassword,
     handleSendResetForCurrentUser,
     handleLogout,
+    handleLogoutAll,
     loadConfigsFromCloud,
     loadAllDataFromCloud,
     migrateOldDataToCloud,

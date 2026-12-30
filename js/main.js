@@ -110,6 +110,7 @@
       syncAllOrdersToGoogleSheet: () => global.AppGSheet && global.AppGSheet.syncAllOrdersToGoogleSheet(),
       restoreAllDataFromGoogleSheet: () => global.AppGSheet && global.AppGSheet.restoreAllDataFromGoogleSheet(),
       restoreRecentOrdersFromGoogleSheet: (limit) => global.AppGSheet && global.AppGSheet.restoreRecentOrdersFromGoogleSheet(limit || 50),
+      logoutGoogleSheet: () => global.AppGSheet && global.AppGSheet.logoutGoogleSheet(),
       flushGoogleSheetQueueUI: () => global.AppGSheet && global.AppGSheet.flushPendingQueue(true),
       exportEncryptedConnectionBundle: CS.exportEncryptedConnectionBundle,
       importEncryptedConnectionBundle: CS.importEncryptedConnectionBundle,
@@ -151,6 +152,7 @@
       handleChangePassword: Cloud.handleChangePassword,
       handleSendResetForCurrentUser: Cloud.handleSendResetForCurrentUser,
       handleLogout: Cloud.handleLogout,
+      handleLogoutAll: Cloud.handleLogoutAll,
 
       // Chatbot BÁO MINI
       toggleChatWindow: Bot.toggleChatWindow,

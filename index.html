@@ -46,7 +46,8 @@
       <button class="btn btn-sm btn-outline" onclick="openDebtModal()">📖 Sổ nợ</button>
       <button class="btn btn-sm btn-outline" onclick="openSettings()">⚙️ Cài đặt</button>
       <button id="btnOpenLogin" class="btn btn-sm btn-primary" onclick="showAuthModal()" style="display:none;">🔐 Đăng nhập Cloud</button>
-      <button id="btnLogout" class="btn btn-sm btn-danger" onclick="handleLogout()" style="display:none;">🚪 Đăng xuất</button>
+      <button id="btnLogout" class="btn btn-sm btn-danger" onclick="handleLogout()" style="display:none;">🚪 Đăng xuất FB</button>
+      <button id="btnLogoutAll" class="btn btn-sm btn-warn" onclick="handleLogoutAll()" title="Đăng xuất cả Firebase &amp; Google Sheet, xóa sạch dữ liệu máy và tải lại trang">🔄 Đăng xuất tất cả</button>
     </div>
   </header>
 
@@ -100,15 +101,9 @@
             <div id="nameSuggestList" class="cust-suggest-list"></div>
           </div>
         </div>
-        <div class="form-grid" style="margin-top:8px;">
-          <div class="field">
-            <label for="inpPublicNote">Ghi chú công khai (hiển thị &amp; in trên hóa đơn)</label>
-            <input type="text" id="inpPublicNote" placeholder="VD: Cảm ơn quý khách, bảo hành..." oninput="renderAll()">
-          </div>
-          <div class="field">
-            <label for="inpNote">Ghi chú nội bộ (không in ra bill chính)</label>
-            <input type="text" id="inpNote" placeholder="Ghi chú nội bộ cho shop...">
-          </div>
+        <div class="field" style="margin-top:10px;">
+          <label for="inpNote">Ghi chú nội bộ (không in ra bill chính)</label>
+          <input type="text" id="inpNote" placeholder="Ghi chú nội bộ cho shop...">
         </div>
 
         <!-- Hộp thông báo Tiền thừa (Ví khách) -->
@@ -241,6 +236,11 @@
             <label for="inpPrepaid">Khách trả trước</label>
             <input type="number" id="inpPrepaid" min="0" value="0" oninput="renderAll()">
           </div>
+        </div>
+
+        <div class="field" style="margin-bottom:10px;">
+          <label for="inpPublicNote">Ghi chú công khai (hiển thị &amp; in trên hóa đơn)</label>
+          <input type="text" id="inpPublicNote" placeholder="VD: Cảm ơn quý khách, bảo hành..." oninput="renderAll()">
         </div>
 
         <div class="seg-group">
@@ -667,6 +667,7 @@
               <button class="btn btn-sm btn-success" onclick="syncAllOrdersToGoogleSheet()">⬆ Đồng bộ Toàn bộ lên Sheet</button>
               <button class="btn btn-sm btn-primary" onclick="restoreRecentOrdersFromGoogleSheet(50)">⬇ Đồng bộ 50 đơn gần nhất từ Sheet</button>
               <button class="btn btn-sm btn-warn" onclick="restoreAllDataFromGoogleSheet()">⬇ Khôi phục Toàn bộ từ Sheet</button>
+              <button class="btn btn-sm btn-danger" onclick="logoutGoogleSheet()">🚪 Đăng xuất Google Sheet</button>
             </div>
             <div style="font-size:11.5px;color:#475569;background:#f8fafc;border:1px solid #e2e8f0;border-radius:6px;padding:7px 9px;line-height:1.45;">
               🛡️ <b>Lưu ý bảo mật:</b> File Google Sheet có chứa tab <code>POS_KhoThe</code> (mã thẻ chưa bán) nên hãy giữ quyền <b>Riêng tư (Chỉ mình tôi)</b> và đặt <code>SECRET_TOKEN</code> dài, khó đoán. Cấu hình Sheet được tách riêng theo từng tài khoản Firebase để tránh đẩy nhầm cửa hàng.
@@ -684,6 +685,7 @@
             <div class="btn-row">
               <button class="btn btn-sm btn-primary" onclick="handleChangePassword()">🔐 Cập nhật mật khẩu</button>
               <button class="btn btn-sm btn-outline" onclick="handleSendResetForCurrentUser()">📧 Gửi link đặt lại qua Gmail</button>
+              <button class="btn btn-sm btn-danger" onclick="handleLogoutAll()">🔄 Đăng xuất tất cả (Firebase + Sheet)</button>
             </div>
           </div>
         </div>

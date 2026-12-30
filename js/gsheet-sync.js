@@ -589,6 +589,35 @@
     }
   }
 
+
+  async function logoutGoogleSheet(skipConfirm = false, skipReload = false) {
+    if (!skipConfirm) {
+      if (!confirm('Bạn có chắc muốn đăng xuất / ngắt kết nối Google Sheet?\n(Cấu hình Sheet và dữ liệu cửa hàng hiện tại trên máy sẽ được xóa sạch rồi tải lại trang để tránh lẫn khi nối tài khoản khác; dữ liệu trên Google Sheet vẫn giữ nguyên.)')) {
+        return false;
+      }
+    }
+    setSuppressSync(true);
+    try {
+      clearPendingQueueForCurrentScope();
+      const map = readScopedConfigMap();
+      delete map[currentAccountScope];
+      writeScopedConfigMap(map);
+      if (Store && Store.saveGoogleSheetConfig) {
+        Store.saveGoogleSheetConfig({ enabled: false, webAppUrl: '', secretToken: '', sheetName: 'HoaDon' });
+      }
+      if (Store && Store.resetLocalDataForAccountSwitch) {
+        await Store.resetLocalDataForAccountSwitch();
+      }
+      updateTopbarStatus();
+    } finally {
+      setSuppressSync(false);
+    }
+    if (!skipReload && typeof location !== 'undefined' && location.reload) {
+      location.reload();
+    }
+    return true;
+  }
+
   // ==================== BẮT TRỌN SỰ KIỆN TỪ APPSTORE ====================
   function bindStoreEvents() {
     if (!Store || !Store.on) return;
@@ -715,7 +744,8 @@
     queryOrdersFromSheet,
     syncAllOrdersToGoogleSheet,
     restoreAllDataFromGoogleSheet,
-    restoreRecentOrdersFromGoogleSheet: (limit = 50) => restoreAllDataFromGoogleSheet(limit)
+    restoreRecentOrdersFromGoogleSheet: (limit = 50) => restoreAllDataFromGoogleSheet(limit),
+    logoutGoogleSheet
   };
 
   if (typeof module !== 'undefined' && module.exports) {

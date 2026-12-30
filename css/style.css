@@ -144,15 +144,24 @@ body {
   color: var(--muted);
   margin-bottom: 4px;
 }
-input[type="text"], input[type="number"], input[type="date"], input[type="email"], input[type="password"], select, textarea {
+input[type="text"], input[type="number"], input[type="date"], input[type="time"], input[type="email"], input[type="password"], select, textarea {
   width: 100%;
-  padding: 8px 10px;
+  min-height: 38px;
+  padding: 8px 11px;
   border: 1px solid #cbd5e1;
-  border-radius: 7px;
+  border-radius: 8px;
   font-size: 13.5px;
   font-family: inherit;
-  background: #fff;
+  background: #ffffff;
   color: var(--text);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+}
+textarea {
+  min-height: 64px;
+  resize: vertical;
+}
+input[type="text"]:hover, input[type="number"]:hover, input[type="date"]:hover, input[type="time"]:hover, input[type="email"]:hover, input[type="password"]:hover, select:hover, textarea:hover {
+  border-color: #94a3b8;
 }
 input:focus, select:focus, textarea:focus {
   outline: none;
@@ -657,11 +666,19 @@ body.provisional-mode .card-secret-line { display: none !important; }
   border-radius: 50%;
   background: #0f172a;
   color: #fff;
-  font-size: 26px;
+  font-size: 25px;
   border: 2px solid #38bdf8;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.3);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.28);
   cursor: pointer;
   z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+.chatbot-fab:hover {
+  transform: scale(1.05);
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.36);
 }
 .chatbot-window {
   display: none;
@@ -910,4 +927,138 @@ body.provisional-mode .card-secret-line { display: none !important; }
   align-items: center;
   gap: 4px;
   justify-content: flex-end;
+}
+
+/* ==================== UI POLISH & RESPONSIVE (DESKTOP / TABLET / MOBILE) ==================== */
+.panel {
+  border-radius: 12px;
+  padding: 16px;
+  margin-bottom: 14px;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 4px 12px rgba(15, 23, 42, 0.03);
+}
+.panel-title {
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid #f1f5f9;
+  font-size: 14.5px;
+  letter-spacing: -0.1px;
+}
+.field label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #475569;
+  margin-bottom: 5px;
+}
+.pos-right-col {
+  position: sticky;
+  top: 64px;
+}
+.data-section-card {
+  border-radius: 10px;
+  padding: 14px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+/* Tablet (768px - 1024px) */
+@media (max-width: 1024px) {
+  .pos-right-col {
+    position: static;
+  }
+  .main-grid {
+    padding: 0 12px 84px;
+    gap: 14px;
+  }
+  .form-grid-4 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+/* Mobile (<= 640px) */
+@media (max-width: 640px) {
+  .topbar {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+  .topbar-brand {
+    font-size: 14px;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .topbar-actions {
+    width: 100%;
+    gap: 6px;
+  }
+  .topbar-actions .btn {
+    flex: 1 1 auto;
+    padding: 6px 8px;
+    font-size: 12px;
+    min-height: 34px;
+  }
+  .stats-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    gap: 8px;
+    padding: 8px 10px;
+    scrollbar-width: none;
+  }
+  .stats-bar::-webkit-scrollbar { display: none; }
+  .stat-pill {
+    flex: 0 0 auto;
+    white-space: nowrap;
+    font-size: 12px;
+    padding: 5px 9px;
+  }
+  .main-grid {
+    margin: 10px auto;
+    padding: 0 8px 90px;
+    gap: 10px;
+  }
+  .panel {
+    padding: 12px;
+    border-radius: 10px;
+  }
+  .panel-title {
+    flex-wrap: wrap;
+    font-size: 14px;
+  }
+  input[type="text"], input[type="number"], input[type="date"], input[type="time"], input[type="email"], input[type="password"], select, textarea {
+    font-size: 15px;
+    min-height: 40px;
+    padding: 8px 10px;
+  }
+  .btn {
+    min-height: 38px;
+  }
+  .btn-sm {
+    min-height: 34px;
+  }
+  .seg-btn {
+    min-height: 38px;
+    font-size: 12.5px;
+    padding: 7px 8px;
+  }
+  .action-grid {
+    gap: 6px;
+  }
+  .card-input-row {
+    grid-template-columns: 26px 1fr 1fr;
+    gap: 5px;
+  }
+  .modal-overlay {
+    padding: 8px;
+  }
+  .modal-body {
+    padding: 12px;
+  }
+  .chatbot-window {
+    right: 8px;
+    left: 8px;
+    width: auto;
+    bottom: 76px;
+    height: min(460px, calc(100vh - 110px));
+  }
 }

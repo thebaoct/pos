@@ -545,6 +545,7 @@
     processBotLogic(text);
   }
 
+
   global.AppBot = {
     toggleChatWindow,
     showMainMenu,

@@ -4,7 +4,7 @@
 
 ## 1. Tính năng nổi bật
 
-* **Bán hàng POS & In hóa đơn nhiệt (K80 / K57)**: Tự động tính phụ thu, giảm giá, trừ ví tiền thừa, gộp công nợ cũ theo FIFO, tạo mã VietQR EMVCo chuẩn Napas 24/7, xuất/chia sẻ ảnh hóa đơn, khung mã thẻ nét đứt chống tràn giấy (`MÃ:` / `SERI:`), tối ưu cột **THÀNH TIỀN** trên cả K80/K57 không bị cắt chữ, hỗ trợ **chỉnh giờ bán thủ công** khi tạo/sửa đơn, **Ghi chú công khai theo đơn**, **Ghi chú công khai riêng từng sản phẩm** (nút biểu tượng tờ giấy có dấu `+`, lưu đồng bộ Firebase & Sheet) và **Ghi chú chân trang hóa đơn** cấu hình trong Cài đặt Cửa hàng.
+* **Bán hàng POS & In hóa đơn nhiệt (K80 / K57)**: Tự động tính phụ thu, giảm giá, trừ ví tiền thừa, gộp công nợ cũ theo FIFO, tạo mã VietQR EMVCo chuẩn Napas 24/7, xuất/chia sẻ ảnh hóa đơn, khung mã thẻ nét đứt chống tràn giấy (`MÃ:` / `SERI:`), hỗ trợ **Ghi chú công khai** (in lên hóa đơn & lưu Cloud/Sheet) tách biệt với **Ghi chú nội bộ**.
 
 * **Gợi ý khách hàng 2 chiều**: Gõ SĐT tự gợi ý tên khách, gõ tên khách tự gợi ý SĐT từ danh bạ CRM.
 
@@ -14,7 +14,7 @@
 
 * **Trợ lý Chatbot BÁO MINI**: Tra cứu nhanh đơn hàng, khách hàng, công nợ, thống kê ngày; tự động đối chiếu đa năm trên Google Sheet (ưu tiên hiển thị kết quả nội bộ trước, lọc trùng `MaDon`, hỗ trợ lọc theo từng năm) và có nút `🏠 Menu` quay về menu chính.
 
-* **Bảo mật tài khoản Firebase**: Đăng nhập, Đăng ký, **Quên mật khẩu qua Gmail**, **Đổi mật khẩu** ngay trong Cài đặt; tự động xóa sạch dữ liệu cửa hàng cũ trên máy khi đăng xuất hoặc đổi sang tài khoản cửa hàng khác.
+* **Bảo mật tài khoản Firebase**: Đăng nhập, Đăng ký, **Quên mật khẩu qua Gmail**, **Đổi mật khẩu** ngay trong Cài đặt; tự động xóa sạch dữ liệu cửa hàng cũ trên máy khi đăng xuất hoặc đổi sang tài khoản cửa hàng khác; hỗ trợ nút **Đăng xuất Google Sheet** riêng và **Đăng xuất tất cả (Firebase + Sheet)** tự reload sạch phiên.
 
 * **Đồng bộ Google Sheet v3 (Song song & Dự phòng Firebase)**: Lưu toàn bộ cửa hàng lên Google Sheet, gom gói chống nghẽn, hàng đợi gửi bù khi rớt mạng, khôi phục toàn bộ phân trang không giới hạn số đơn, và xuất/nhập gói cấu hình kết nối mã hóa.
 
@@ -42,7 +42,7 @@ tool mới/
 │   └── Code.gs                 # Mã Google Apps Script v3 (15+1 cột hóa đơn, 5 tab hệ thống, phân trang)
 └── tests/
     ├── logic-check.html        # Bộ kiểm thử chạy trực tiếp trên trình duyệt
-    └── run-node-tests.js       # Bộ kiểm thử tự động Node.js (29 test case)
+    └── run-node-tests.js       # Bộ kiểm thử tự động Node.js (26 test case)
 
 ```
 
@@ -115,8 +115,6 @@ service cloud.firestore {
 * **Đồng bộ & Khôi phục Toàn bộ không giới hạn**: Trong **⚙️ Cài đặt → 💾 Dữ liệu → 📊 Cấu hình Google Sheet**:
 
   * **⬆ Đồng bộ Toàn bộ lên Sheet**: Đẩy toàn bộ cấu hình, sản phẩm, kho thẻ, khách hàng, công nợ, ví và lịch sử đơn lên đủ các tab.
-
-  * **⬇ Đồng bộ 50 đơn gần nhất từ Sheet**: Tải nhanh cấu hình, sản phẩm, kho thẻ, khách hàng, sổ nợ, ví và đúng 50 đơn mới nhất để tránh lag máy.
 
   * **⬇ Khôi phục Toàn bộ từ Sheet**: Tự động phân trang tải từng đợt **400 đơn/lượt** xuyên qua tất cả các tab năm (không bị giới hạn 500 đơn) để dựng lại toàn bộ cửa hàng kể cả khi Firebase gặp sự cố.
 

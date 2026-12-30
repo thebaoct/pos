@@ -572,6 +572,37 @@ runTest('Giao diện & CSS có đủ ô chỉnh giờ, ghi chú SP, chân trang,
   assert.ok(css.includes('.invoice-card.paper-k57 .inv-table .col-amt { width: 74px;'), 'Chưa nới rộng cột Thành tiền K57');
 });
 
+
+runTest('Đăng xuất Google Sheet xóa cấu hình Sheet, hàng đợi gửi bù và dọn sạch dữ liệu cục bộ', async () => {
+  AppGSheet.setAccountScope('uid_logout_test');
+  AppGSheet.saveScopedConfig({
+    enabled: true,
+    webAppUrl: 'https://script.google.com/macros/s/LOGOUT/exec',
+    secretToken: 'TOKEN_L',
+    sheetName: 'ShopLogout'
+  });
+  AppStore.upsertCustomer('0909111222', 'Khách Test');
+  await AppGSheet.logoutGoogleSheet(true, true);
+  assert.strictEqual(AppGSheet.getConfig().enabled, false);
+  assert.strictEqual(AppGSheet.getConfig().webAppUrl, '');
+  assert.strictEqual(AppGSheet.getPendingCount(), 0);
+  assert.strictEqual(Object.keys(AppStore.getCustomers()).length, 0);
+  AppGSheet.setAccountScope('offline');
+});
+
+runTest('Ghi chú công khai nằm trong mục 4 Thanh toán, có nút Đăng xuất Sheet/Tất cả và nút Bot cố định góc dưới phải', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const botJs = fs.readFileSync(path.join(__dirname, '..', 'js', 'chatbot.js'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'css', 'style.css'), 'utf8');
+  const sec4Idx = html.indexOf('4. Thanh toán & Hoàn tất');
+  const pubNoteIdx = html.indexOf('id="inpPublicNote"');
+  assert.ok(sec4Idx > 0 && pubNoteIdx > sec4Idx, 'inpPublicNote phải nằm trong mục 4 Thanh toán & Hoàn tất');
+  assert.ok(html.includes('onclick="logoutGoogleSheet()"'), 'Thiếu nút đăng xuất Google Sheet');
+  assert.ok(html.includes('onclick="handleLogoutAll()"'), 'Thiếu nút đăng xuất tất cả (FB + Sheet)');
+  assert.ok(!botJs.includes('initDraggableFab') && !botJs.includes('fabWasDragged'), 'Nút bot phải cố định, không còn logic kéo thả');
+  assert.ok(css.includes('.chatbot-fab') && css.includes('right: 18px;') && css.includes('bottom: 18px;'), 'CSS .chatbot-fab phải cố định góc dưới phải');
+});
+
 console.log(`\n=== TỔNG KẾT: ${passed} PASS / ${failed} FAIL ===`);
   if (failed > 0) process.exit(1);
 })();
